@@ -796,3 +796,60 @@ async fn server_cooldown_is_shared_by_clones_but_not_other_origins() {
         .await
         .is_ok());
 }
+
+#[tokio::test]
+async fn dynamic_service_reprioritizes_cancels_and_bounds_queue() {
+    use faylink_runtime::{ProgressBus, ProgressPhase, ServiceError, ServiceHandle, ServiceState};
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let bus = ProgressBus::new(64).unwrap();
+    let mut events = bus.subscribe();
+    let runtime = runtime(1)
+        .with_bandwidth_limit(Some(4096))
+        .unwrap()
+        .with_progress(bus);
+    let (service, worker) = ServiceHandle::start(runtime, 4).unwrap();
+    let first = f.job(root.path(), "/file", 1);
+    let first_id = first.spec.id;
+    service.submit(first).await.unwrap();
+    let started = tokio::time::timeout(Duration::from_secs(5), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(started.task, first_id);
+    assert_eq!(started.phase, ProgressPhase::Probing);
+    for id in 2..=4 {
+        service.submit(f.job(root.path(), "/file", id)).await.unwrap();
+    }
+    assert_eq!(
+        service.submit(f.job(root.path(), "/file", 5)).await,
+        Err(ServiceError::Capacity)
+    );
+    let high = TaskId::new(3).unwrap();
+    service.reprioritize(high, Priority::High).await.unwrap();
+    let cancelled = TaskId::new(4).unwrap();
+    assert_eq!(
+        service.cancel(cancelled).await.unwrap().state,
+        ServiceState::Cancelled
+    );
+    service.forget(cancelled).await.unwrap();
+    assert_eq!(service.status(cancelled).await, Err(ServiceError::NotFound));
+    service.cancel(first_id).await.unwrap();
+    let observation = async {
+        loop {
+            let event = events.recv().await.unwrap();
+            if event.task != first_id && event.phase == ProgressPhase::Probing {
+                return event.task;
+            }
+        }
+    };
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), observation)
+            .await
+            .unwrap(),
+        high
+    );
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+    assert_eq!(service.status(high).await, Err(ServiceError::Closed));
+}

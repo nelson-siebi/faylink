@@ -42,3 +42,6 @@ See [ADR-008](adr/008-progress-events.md): optional bounded, nonblocking local e
 
 ## Origin cooldown and publication
 See [ADR-009](adr/009-origin-cooldown-and-finalization.md): explicit shared server delays, bounded origin registry, cancellable verification/copy.
+
+## Local control service
+See [ADR-010](adr/010-local-control-service.md): bounded command actor with live queue mutation, single-task dispatch and authoritative in-memory snapshots.

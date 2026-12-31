@@ -61,3 +61,7 @@ Runtime limits: checkpoint batching, bounded retries and global/per-origin limit
 - Shared cooldown on explicit server Retry-After, isolated per origin, checked before each attempt. Long/unknown delay defers without retrying prematurely; existing in-flight transfers are not stopped.
 - Cancellable ranged finalization; disk-full error injection in the copy writer and cancellation/reopen/publication recovery tests. Physical disk-full and crash at rename are still untested.
 - Hosted validation pending; code saved in the v0.3-progress branch alongside ADR-008.
+
+## 2027-01-01 — in-process control candidate
+- Typed local service handle: bounded live queue, stable priority dispatch, cancellation, terminal history, explicit forgetting and shutdown. It does not expose a server or store its registry persistently. Single active task (parallel ranged workers permitted); existing multi-task batch scheduler remains available.
+- Real HTTP integration test submits tasks during an active transfer, changes dispatch priority, cancels and forgets a queued task, rejects overflow and shuts down. Hosted Rust CI required.

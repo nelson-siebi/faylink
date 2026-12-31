@@ -14,3 +14,5 @@ Lot ADR-006: retries, batch scheduler, adaptation et checkpoints regroupés, val
 ADR-008 candidate (branch v0.3-progress): optional bounded progress bus, real HTTP tests for ranged/sequential, retry and cancellation, lag test. Validate latest CI before promotion; consumers must subscribe before dispatch and reconcile dropped events against authoritative results. No daemon or GUI.
 
 ADR-009 candidate on v0.3-progress: shared origin cooldown, cancellable copy and publication, simulated disk-full error and recovery tests. Validate the latest exact CI; actual disk-full and atomic output/journal consistency remain open. Next: dynamic in-process control and eventually authenticated local IPC.
+
+ADR-010 candidate in v0.3-progress: in-process typed command actor for dynamic queue, single active download, status and cancellation/priority control. Dynamic registry is volatile; persistent finite batch remains separate. Validate latest CI and continue with parallel service scheduler and durable queue before IPC.

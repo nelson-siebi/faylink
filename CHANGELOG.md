@@ -39,3 +39,6 @@
 ## Unreleased — origin cooldown and finalization
 - Share explicit server cooldown across runtime clones; defer unknown or excessive wait.
 - Honor cancellation during ranged publication; simulate disk-full in copy writer and test cancelled finalization recovery.
+
+## Unreleased — local control service
+- Add bounded in-process dynamic queue, live priority and cancellation commands, task snapshots and orderly shutdown.

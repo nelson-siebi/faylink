@@ -24,3 +24,5 @@ Network-runtime increment: bounded retry, batch worker reservation, adaptive wav
 Progress increment: ADR-008 implements a local bounded subscription API, attempt and transfer phases, and durable/temporary byte distinction. Hosted validation pending; next add per-origin cooldown, disk fault tests, and an asynchronous command/control boundary.
 
 ADR-009 candidate: shared origin cooldown and cancellable finalization; remaining scheduler optimization: avoid reserving worker budget for cooling origins, HTTP-date Retry-After support and actual filesystem fault tests. Dynamic queue/control boundary remains next.
+
+ADR-010 builds an in-process control boundary with dynamic queue operations; next integrate parallel scheduling and durable registry, then authenticated local IPC with versioned commands. No server API yet.

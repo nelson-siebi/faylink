@@ -8,6 +8,7 @@ mod progress;
 mod ranged;
 mod scheduler;
 mod sequential;
+mod service;
 
 use bandwidth::Bandwidth;
 use cooldown::Cooldown;
@@ -23,6 +24,7 @@ use policy::{wait_retry, AdaptiveController};
 use progress::Reporter;
 pub use progress::{ProgressBus, ProgressEvent, ProgressPhase};
 pub use scheduler::BatchScheduler;
+pub use service::{ServiceError, ServiceHandle, ServiceSnapshot, ServiceState};
 use std::{
     fs,
     path::{Path, PathBuf},
