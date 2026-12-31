@@ -3,8 +3,8 @@
 Faylink is the provisional name of the independent universal adaptive download engine developed by Nelsius.
 
 ## Current state
-- Architecture V2 defined in the existing Markdown specification; full import pending.
-- Repository created; implementation not started.
+- Architecture V2 defined in the existing Markdown specification; full V1 and V2 imported.
+- Repository created; documentation baseline published (AGENTS.md, ROADMAP, DECISIONS, TEST_STRATEGY, HANDOFF). Implementation not started.
 - License and final brand pending.
 
 ## Next milestone: v0.1
