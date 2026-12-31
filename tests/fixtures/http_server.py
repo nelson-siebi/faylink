@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
 import socket
 import time
+import threading
 from urllib.parse import urlsplit
 
 DATA = bytes(range(256)) * 32
@@ -34,7 +35,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown"}:
+        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown", "/interrupt-once"}:
             self.send_error(404)
             return
         requested = self.headers.get("Range")
@@ -72,12 +73,21 @@ class FixtureHandler(BaseHTTPRequestHandler):
             if path == "/bad-range" or (path == "/bad-after-probe" and requested != "bytes=0-0"):
                 start += 1
             self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
-        if path in {"/truncate", "/unknown"}:
+        interrupt = False
+        if path == "/interrupt-once" and requested != "bytes=0-0":
+            with self.server.interrupt_lock:
+                interrupt = not self.server.interrupted
+                self.server.interrupted = True
+        if path in {"/truncate", "/unknown"} or interrupt:
             self.send_header("Connection", "close")
         self.end_headers()
         if send_body:
-            self.wfile.write(body[:len(body)//2] if path == "/truncate" else body)
-        if path in {"/truncate", "/unknown"}:
+            self.wfile.write(body[:len(body)//2] if path == "/truncate" or interrupt else body)
+            if interrupt:
+                # Let the client receive a real partial body before closing.
+                self.wfile.flush()
+                time.sleep(0.1)
+        if path in {"/truncate", "/unknown"} or interrupt:
             self.close_connection = True
             try:
                 self.connection.shutdown(socket.SHUT_WR)
@@ -89,7 +99,10 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
 
 def build_server(port=0):
-    return ThreadingHTTPServer(("127.0.0.1", port), FixtureHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), FixtureHandler)
+    server.interrupted = False
+    server.interrupt_lock = threading.Lock()
+    return server
 
 
 if __name__ == "__main__":

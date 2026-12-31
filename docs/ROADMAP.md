@@ -1,6 +1,6 @@
 # Roadmap
 
-v0.2 increments: strict HTTP adapter and separate durable storage implemented. HTTP CI succeeded on Linux and Windows, macOS was cancelled. Storage cross-platform CI, composition, full recovery and CLI remain open. No release tag yet.
+v0.2 increments: strict HTTP adapter and separate durable storage implemented. HTTP CI succeeded on Linux and Windows, macOS was cancelled. Storage CI passed Linux/Windows; local runtime and development CLI implemented, integrated CI and full recovery remain open. No release tag yet.
 
 | Version | Scope | Exit criteria |
 |---|---|---|

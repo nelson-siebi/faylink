@@ -1,0 +1,23 @@
+[package]
+name = "faylink-runtime"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+faylink-config = { path = "../config" }
+faylink-contracts = { path = "../contracts" }
+faylink-domain = { path = "../domain" }
+faylink-engine = { path = "../engine" }
+faylink-protocol-http = { path = "../protocol-http" }
+faylink-storage = { path = "../storage" }
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+
+[[bin]]
+name = "faylink"
+path = "src/main.rs"
+
+[lints]
+workspace = true

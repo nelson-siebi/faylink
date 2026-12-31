@@ -17,5 +17,8 @@ jobs:
       - run: rustup component add rustfmt clippy --toolchain stable
       - run: cargo +stable fmt --all -- --check
       - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+        if: "!cancelled()"
       - run: cargo +stable test --workspace --locked
+        if: "!cancelled()"
       - run: python -m unittest discover -s tests/fixtures -v
+        if: "!cancelled()"

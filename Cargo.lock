@@ -205,6 +205,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "faylink-runtime"
+version = "0.1.0"
+dependencies = [
+ "faylink-config",
+ "faylink-contracts",
+ "faylink-domain",
+ "faylink-engine",
+ "faylink-protocol-http",
+ "faylink-storage",
+ "sha2",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "faylink-segment"
 version = "0.1.0"
 dependencies = [

@@ -20,3 +20,8 @@
 - Add isolated SQLite checkpoint and file storage adapter with exclusive locks, persisted epochs and checked leases.
 - Add crash/reopen coverage and verified no-overwrite publication.
 - Prior local storage suite: 11 registered tests; new hosted CI pending. Full HTTP-to-disk integration is still open.
+
+## Unreleased — v0.2 local runtime candidate
+- Compose protocol, planner, coordinator and storage; restore durable ranges and stream fresh sequential fallback safely.
+- Add development CLI with optional digest and no-clobber publication.
+- Add real HTTP interruption/restart, exact-byte, negative and CLI tests; runtime CI pending.

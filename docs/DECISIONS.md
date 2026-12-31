@@ -27,3 +27,6 @@ See [ADR-003](adr/003-http-adapter.md): isolated Reqwest/Rustls adapter, strict 
 
 ## v0.2 durable storage
 See [ADR-004](adr/004-storage.md): bundled SQLite and per-task OS file locking, persisted session epochs, data-before-metadata sync ordering and no-clobber independent publication. Storage is synchronous internally and must be dispatched off the async runtime. Full finalization and unknown-length sequential persistence remain open.
+
+## v0.2 local runtime
+See [ADR-005](adr/005-local-runtime.md): single-task composition with bounded per-origin worker waves, checkpoint-first durable progress, validated recovery and fresh sequential fallback. Keep scheduler and adaptive controller as separate future increments.

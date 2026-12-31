@@ -10,3 +10,13 @@ Run the commands in README. The fixture can be launched manually with `python te
 
 ## v0.2 storage
 11 registered storage tests passed in the prior local Linux environment (one subprocess helper), covering concurrent exact writes, stale/overlapping ranges, checkpoint coverage, lock/source checks, empty files, digest mismatch, symlink rejection, and abrupt child-process exit/restart. This is not a physical power-cut test. Fresh CI is required after portability changes. Next: disk-full, interrupted initialization, publication crash window, and real HTTP-to-disk recovery across processes.
+
+## v0.2 runtime candidate
+Run `cargo test -p faylink-runtime --locked`. Six integration tests exercise real local
+HTTP-to-disk transfers, a deliberately disconnected ranged transfer followed by a new
+runtime/session, no-range/unknown/weak/empty/ignored-range fallback, invalid responses,
+digest mismatch, cancellation, no overwrite and the actual CLI. Two planner tests cover
+fragmented restore with reduced worker budget and invalid checkpoints. The fixture
+disconnect is independently validated locally with Python; Rust validation is pending CI.
+CI runs format, lint, test and Python checks independently after setup, so a failed
+format check does not hide compile/test results; any failed check still fails the job.

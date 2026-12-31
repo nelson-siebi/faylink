@@ -1,7 +1,7 @@
 //! Pure orchestration for validated ranged transfers. No I/O or worker runtime.
 //! V0.2 will connect this state to actual protocol/storage implementations.
 use faylink_config::NetworkConfig;
-use faylink_contracts::SourceMetadata;
+use faylink_contracts::{DurableCheckpoint, SourceMetadata};
 use faylink_domain::{DownloadError, Task, TaskId, TaskSpec, TaskState};
 use faylink_segment::{Lease, PlanError, SegmentPlanner};
 
@@ -63,6 +63,49 @@ impl TransferSession {
             plan: None,
             validator: None,
         }
+    }
+
+    /// Recover from storage-validated durable ranges. No worker survives restart.
+    pub fn restore(
+        spec: TaskSpec,
+        config: NetworkConfig,
+        total: u64,
+        checkpoint: &DurableCheckpoint,
+    ) -> Result<Self, EngineError> {
+        if checkpoint.task != spec.id {
+            return Err(EngineError::WrongTask);
+        }
+        if checkpoint.generation == 0 {
+            if !checkpoint.durable_ranges.is_empty() {
+                return Err(EngineError::WrongState);
+            }
+            return Ok(Self::new(spec, config));
+        }
+        let mut task = Task::restore(spec.id, checkpoint.state, checkpoint.revision)?;
+        if matches!(task.state(), TaskState::Paused | TaskState::Recovering) {
+            task.transition(TaskState::Queued)?;
+        }
+        if task.state() != TaskState::Queued {
+            return Err(EngineError::WrongState);
+        }
+        let validator = checkpoint
+            .strong_validator
+            .clone()
+            .filter(|v| !v.is_empty())
+            .ok_or(EngineError::UnsupportedTransfer)?;
+        let plan = SegmentPlanner::restore(
+            total,
+            config.origin_workers(),
+            config.min_segment_bytes(),
+            &checkpoint.durable_ranges,
+        )?;
+        Ok(Self {
+            task,
+            spec,
+            config,
+            plan: Some(plan),
+            validator: Some(validator),
+        })
     }
 
     pub fn state(&self) -> TaskState {

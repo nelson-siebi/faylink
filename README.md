@@ -2,7 +2,7 @@
 
 Universal adaptive download engine — a Nelsius project, independent and local-first.
 
-**Status:** v0.2 HTTP and durable storage in progress. Faylink is a provisional brand. The repository contains an Apache-2.0 LICENSE.
+**Status:** v0.2 local runtime candidate in validation. Faylink is a provisional brand. The repository contains an Apache-2.0 LICENSE.
 
 ## Start here
 - [AI and contributor instructions](AGENTS.md)
@@ -28,10 +28,30 @@ cargo test --workspace --locked
 python -m unittest discover -s tests/fixtures -v
 ```
 
-Current crates: `faylink-domain` (ranges, metadata and lifecycle), `faylink-contracts` (runtime-independent ports), `faylink-config` (versioned TOML policy), `faylink-segment` (bounded range leases), `faylink-engine` (pure coordination). The new `faylink-protocol-http` crate implements real HTTP transport. The separate `faylink-storage` crate provides exclusive task sessions, durable SQLite checkpoints and verified no-clobber publication. No composed disk downloader or CLI yet.
+Current crates: `faylink-domain` (ranges, metadata and lifecycle), `faylink-contracts` (runtime-independent ports), `faylink-config` (versioned TOML policy), `faylink-segment` (bounded range leases), `faylink-engine` (pure coordination). The new `faylink-protocol-http` crate implements real HTTP transport. The separate `faylink-storage` crate provides exclusive task sessions, durable SQLite checkpoints and verified no-clobber publication. The separate `faylink-runtime` crate composes the adapters and coordinator into a local single-task CLI. This is a development candidate, not a released downloader.
 
 Configuration: see [defaults.toml](crates/config/defaults.toml); schema v1 rejects unknown keys and invalid values. See [ADR-002](docs/adr/002-ranged-planning-and-config.md) for planner invariants and limitations.
 
 HTTP tests launch the Python 3 loopback fixture from Cargo. Run `cargo test -p faylink-protocol-http --locked` to verify the transport. See [ADR-003](docs/adr/003-http-adapter.md).
 
 Storage details: [ADR-004](docs/adr/004-storage.md). Requires a current stable Rust with standard-library file locking, and a C compiler for bundled SQLite. Run `cargo test -p faylink-storage --locked`.
+
+## Local CLI (development candidate)
+
+From the repository root, create a trusted workspace distinct from the output directory.
+Use an authorized HTTP(S) URL; the output parent must already exist and the destination must not exist.
+
+```sh
+cargo run -p faylink-runtime --locked --bin faylink -- --help
+cargo run -p faylink-runtime --locked --bin faylink -- 1 https://example.org/file ./file.bin ./.faylink-state
+```
+
+The example URL is illustrative. Reuse the same nonzero hexadecimal task ID, exact URL
+and workspace to resume a validated ranged transfer; no existing destination is overwritten.
+An optional final argument accepts a 64-digit expected SHA-256 from a trusted source.
+The CLI prints byte count, resumed bytes and SHA-256; no credentials are logged by the engine.
+URLs passed on a command line may be visible to process listings/shell history.
+
+Sources without a strong ranged representation download from offset zero, as one fresh
+stream; interruption of a sequential transfer requires restart. See [ADR-005](docs/adr/005-local-runtime.md).
+Run `cargo test -p faylink-runtime --locked` for the HTTP-to-disk fixture tests.

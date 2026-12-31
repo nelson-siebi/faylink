@@ -34,12 +34,13 @@ struct Slot {
     lease: Option<Lease>,
 }
 
-/// Bounded by max_slots, regardless of file size or retry count.
+/// Bounded by max_slots (including restored fragments), regardless of file size.
 /// Progress is acknowledged only after external data sync and checkpoint commit.
 pub struct SegmentPlanner {
     slots: Vec<Slot>,
     total: u64,
     max_slots: usize,
+    max_workers: usize,
     min_segment: u64,
     generation: u64,
 }
@@ -62,9 +63,50 @@ impl SegmentPlanner {
             slots,
             total,
             max_slots: max_slots as usize,
+            max_workers: max_slots as usize,
             min_segment,
             generation: 0,
         })
+    }
+
+    /// Restore a canonical, sorted durable range set without re-leasing committed bytes.
+    /// Existing fragmentation may exceed the current worker count, but not the
+    /// checkpoint bound. Only the configured number of workers can be active.
+    pub fn restore(
+        total: u64,
+        max_workers: u32,
+        min_segment: u64,
+        durable: &[SegmentRange],
+    ) -> Result<Self, PlanError> {
+        let mut plan = Self::new(total, max_workers, min_segment)?;
+        if durable.len() > 1024
+            || durable.iter().any(|r| r.end() > total)
+            || durable.windows(2).any(|p| p[0].end() > p[1].start())
+        {
+            return Err(PlanError::InvalidProgress);
+        }
+        if durable.is_empty() {
+            return Ok(plan);
+        }
+        let mut slots = Vec::new();
+        if durable[0].start() > 0 {
+            slots.push(Slot {
+                range: SegmentRange::new(0, durable[0].start()).expect("nonempty prefix"),
+                durable_end: 0,
+                lease: None,
+            });
+        }
+        for (i, range) in durable.iter().enumerate() {
+            let end = durable.get(i + 1).map_or(total, |next| next.start());
+            slots.push(Slot {
+                range: SegmentRange::new(range.start(), end).expect("validated extent"),
+                durable_end: range.end(),
+                lease: None,
+            });
+        }
+        plan.max_slots = plan.max_slots.max(slots.len());
+        plan.slots = slots;
+        Ok(plan)
     }
 
     pub fn total(&self) -> u64 {
@@ -99,7 +141,7 @@ impl SegmentPlanner {
     /// Split only unleased tails. Never reassign bytes while an old worker owns them.
     /// Lowering target does not revoke active leases; it prevents new allocation.
     pub fn acquire(&mut self, target_workers: u32) -> Result<Option<Lease>, PlanError> {
-        let target = (target_workers as usize).min(self.max_slots);
+        let target = (target_workers as usize).min(self.max_workers);
         if self.active_count() >= target {
             return Ok(None);
         }
@@ -187,6 +229,34 @@ impl SegmentPlanner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restored_fragmented_plan_respects_new_worker_budget() {
+        let durable = [
+            SegmentRange::new(10, 20).unwrap(),
+            SegmentRange::new(30, 40).unwrap(),
+            SegmentRange::new(50, 60).unwrap(),
+        ];
+        let mut plan = SegmentPlanner::restore(70, 1, 1, &durable).unwrap();
+        assert_eq!(plan.durable_bytes(), 30);
+        while let Some(lease) = plan.acquire(8).unwrap() {
+            assert!(durable.iter().all(|r| !r.overlaps(lease.range())));
+            assert!(plan.acquire(8).unwrap().is_none());
+            plan.acknowledge_durable(lease, lease.range().end()).unwrap();
+            plan.release(lease).unwrap();
+        }
+        assert!(plan.is_complete());
+        assert_eq!(plan.durable_bytes(), 70);
+    }
+
+    #[test]
+    fn restore_rejects_unsorted_overlapping_or_out_of_bounds_ranges() {
+        let a = SegmentRange::new(5, 10).unwrap();
+        let b = SegmentRange::new(0, 7).unwrap();
+        assert!(SegmentPlanner::restore(20, 1, 1, &[a, b]).is_err());
+        assert!(SegmentPlanner::restore(20, 1, 1, &[b, a]).is_err());
+        assert!(SegmentPlanner::restore(8, 1, 1, &[a]).is_err());
+    }
 
     #[test]
     fn schedules_exact_nonoverlapping_coverage() {
