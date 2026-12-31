@@ -2,7 +2,9 @@ use faylink_config::{NetworkConfig, Settings};
 use faylink_contracts::{Cancellation, SourceRef};
 use faylink_domain::{Priority, ResourceId, TaskId, TaskSpec};
 use faylink_protocol_http::{HttpAdapter, HttpPolicy};
-use faylink_runtime::{BatchScheduler, DownloadJob, DownloadReport, QueueOutcome, QueueStatus, RetryPolicy, Runtime};
+use faylink_runtime::{
+    BatchScheduler, DownloadJob, DownloadReport, QueueOutcome, QueueStatus, RetryPolicy, Runtime,
+};
 use std::{env, fs, io::Read, path::PathBuf, process::ExitCode, sync::Arc};
 
 const USAGE: &str =
@@ -95,7 +97,10 @@ fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
                 result.retry_failed = true;
                 args.remove(0);
             }
-            Some("--config" | "--checkpoint-bytes" | "--max-tasks" | "--rate-limit" | "--queue-state") => {
+            Some(
+                "--config" | "--checkpoint-bytes" | "--max-tasks" | "--rate-limit"
+                | "--queue-state",
+            ) => {
                 let key = args.remove(0);
                 if args.is_empty() {
                     return Err("Missing option value");
@@ -194,14 +199,20 @@ async fn run() -> Result<(), &'static str> {
         let mut failed = false;
         let outcomes = if let Some(root) = options.queue_state {
             fs::create_dir_all(&root).map_err(|_| "Cannot create queue directory")?;
-            scheduler.download_persistent(jobs, root, options.retry_failed, &cancel)
-                .await.map_err(|_| "Queue journal error (manifest, lock or storage)")?
+            scheduler
+                .download_persistent(jobs, root, options.retry_failed, &cancel)
+                .await
+                .map_err(|_| "Queue journal error (manifest, lock or storage)")?
         } else {
             if options.retry_failed {
                 return Err("--retry-failed requires --queue-state");
             }
-            scheduler.download_all(jobs, &cancel).await.into_iter()
-                .map(QueueOutcome::Finished).collect()
+            scheduler
+                .download_all(jobs, &cancel)
+                .await
+                .into_iter()
+                .map(QueueOutcome::Finished)
+                .collect()
         };
         for (index, outcome) in outcomes.into_iter().enumerate() {
             print!("Task {}: ", index + 1);

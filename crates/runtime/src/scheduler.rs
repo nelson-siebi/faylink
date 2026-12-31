@@ -4,7 +4,10 @@ use faylink_config::NetworkConfig;
 use faylink_contracts::Cancellation;
 use faylink_domain::{DownloadError, Priority};
 use faylink_storage::queue::{QueueJournal, QueueStatus};
-use std::{collections::{HashMap, HashSet, VecDeque}, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    sync::Arc,
+};
 use tokio::task::{Id, JoinSet};
 
 pub struct BatchScheduler {
@@ -69,11 +72,13 @@ impl BatchScheduler {
             }
         }
         // Stable priority order within this finite batch; active jobs are not revoked.
-        queue.make_contiguous().sort_by_key(|pending| match pending.job.spec.priority {
-            Priority::High => 0,
-            Priority::Normal => 1,
-            Priority::Low => 2,
-        });
+        queue
+            .make_contiguous()
+            .sort_by_key(|pending| match pending.job.spec.priority {
+                Priority::High => 0,
+                Priority::Normal => 1,
+                Priority::Low => 2,
+            });
         let config = self.runtime.config;
         let global_cap = config.global_workers();
         let origin_cap = config.origin_workers();
@@ -114,9 +119,8 @@ impl BatchScheduler {
                 let token = cancel.clone();
                 let Pending { index, job, origin } = pending;
                 let journal = journal.clone();
-                let handle = workers.spawn(async move {
-                    run_job(&mut runtime, &job, &token, journal).await
-                });
+                let handle = workers
+                    .spawn(async move { run_job(&mut runtime, &job, &token, journal).await });
                 active.insert(
                     handle.id(),
                     Reservation {
@@ -170,11 +174,15 @@ async fn run_job(
         }
         start.transition(id, QueueStatus::Pending, QueueStatus::Running)?;
         Ok(())
-    }).await?;
+    })
+    .await?;
     let result = runtime.download(job, cancel).await;
     let destination = job.destination.clone();
     let success = result.is_ok();
-    let cancelled = matches!(&result, Err(RuntimeError::Transfer(DownloadError::Cancelled)));
+    let cancelled = matches!(
+        &result,
+        Err(RuntimeError::Transfer(DownloadError::Cancelled))
+    );
     blocking(move || {
         let next = if success {
             QueueStatus::Completed
@@ -187,6 +195,7 @@ async fn run_job(
         };
         journal.transition(id, QueueStatus::Running, next)?;
         Ok(())
-    }).await?;
+    })
+    .await?;
     result
 }

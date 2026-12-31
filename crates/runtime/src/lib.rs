@@ -12,12 +12,12 @@ use faylink_config::NetworkConfig;
 use faylink_contracts::{Cancellation, ProtocolAdapter, SourceRef};
 use faylink_domain::{DownloadError, TaskSpec};
 use faylink_engine::EngineError;
+pub use faylink_storage::queue::QueueStatus;
 use faylink_storage::StorageError;
 pub use persistent::QueueOutcome;
 pub use policy::RetryPolicy;
 use policy::{wait_retry, AdaptiveController};
 pub use scheduler::BatchScheduler;
-pub use faylink_storage::queue::QueueStatus;
 use std::{
     fs,
     path::{Path, PathBuf},

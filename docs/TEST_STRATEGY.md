@@ -28,4 +28,4 @@ Follow-up measures live adapter operations under global and per-origin caps usin
 
 CI 53022445529 on corrected code 3483621: all Linux/Windows format, Clippy, Rust (68/67 registered) and Python (8 each) checks passed; macOS format/Clippy passed, Rust tests pending at last check. Both platforms passed measured live connection caps and source-change rejection. Release benchmark completed successfully on Linux; raw data in benchmarks/results/.
 
-ADR-007: test du débit partagé entre HTTP segmenté/séquentiel, réouverture et verrou exclusif du journal, CLI multi-processus, manifeste modifié, fichier ambigu. Scénario de stress 2 Gio avec coupure, reprise et SHA-256. Validation Rust/benchmark via CI en attente.
+ADR-007: test du débit partagé entre HTTP segmenté/séquentiel, réouverture et verrou exclusif du journal, CLI multi-processus, manifeste modifié, fichier ambigu. Scénario de stress 2 Gio avec coupure, reprise et SHA-256. Premier candidat 37eaca1 (53057749603): tests Rust et Python et Clippy OK Linux/Windows, formatage à corriger. Suivi: test de priorité stable par observation des probes, vérification de la CI corrigée et du stress 2 Gio.

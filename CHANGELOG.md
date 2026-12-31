@@ -31,4 +31,4 @@
 - Add retry/policy/planner/batch tests and reproducible synthetic benchmarks. CI 53022445529: 68/67 Rust tests on Linux/Windows, eight Python tests each, format and Clippy passed. macOS test pending at last check. Linux release benchmarks for Faylink, aria2 and Python are recorded with raw results; no IDM measurement.
 
 ## Unreleased — shared bandwidth and persistent queue
-- Add shared payload rate limit, stable priority and durable manifest-bound queue journal. Add interrupted 2 GiB stress harness. Hosted validation pending.
+- Add shared payload rate limit, stable priority and durable manifest-bound queue journal. Add interrupted 2 GiB stress harness. First candidate passed Linux/Windows Clippy and tests but failed formatting. Follow-up applies rustfmt and adds stable-dispatch test; final hosted validation pending.

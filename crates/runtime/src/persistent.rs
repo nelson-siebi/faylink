@@ -22,7 +22,11 @@ fn fingerprint(jobs: &[DownloadJob]) -> Result<[u8; 32], RuntimeError> {
         if !ids.insert(job.spec.id) || !paths.insert(&job.destination) {
             return Err(DownloadError::InvalidId.into());
         }
-        for id in [job.spec.id.get(), job.spec.source.get(), job.spec.destination.get()] {
+        for id in [
+            job.spec.id.get(),
+            job.spec.source.get(),
+            job.spec.destination.get(),
+        ] {
             hash.update(id.to_be_bytes());
         }
         hash.update([match job.spec.priority {
@@ -77,7 +81,8 @@ impl BatchScheduler {
                 statuses.push(status);
             }
             Ok((journal, statuses))
-        }).await?;
+        })
+        .await?;
         let mut pending = Vec::new();
         let mut output: Vec<_> = statuses.iter().map(|s| QueueOutcome::Skipped(*s)).collect();
         let mut indexes = Vec::new();
@@ -88,7 +93,8 @@ impl BatchScheduler {
             }
         }
         for (index, report) in indexes.into_iter().zip(
-            self.download_all_inner(pending, cancel, Some(journal)).await
+            self.download_all_inner(pending, cancel, Some(journal))
+                .await,
         ) {
             output[index] = QueueOutcome::Finished(report);
         }

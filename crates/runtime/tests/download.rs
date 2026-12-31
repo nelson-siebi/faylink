@@ -443,6 +443,7 @@ struct TrackedAdapter {
     inner: HttpAdapter,
     global: Arc<ConnectionCount>,
     origins: std::collections::HashMap<String, Arc<ConnectionCount>>,
+    probes: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl TrackedAdapter {
@@ -485,6 +486,10 @@ impl faylink_contracts::ProtocolAdapter for TrackedAdapter {
     ) -> faylink_contracts::PortFuture<'a, faylink_contracts::SourceMetadata> {
         Box::pin(async move {
             let _guard = self.guard(source)?;
+            self.probes
+                .lock()
+                .unwrap()
+                .push(source.expose_to_adapter().to_owned());
             self.inner.probe(source, cancel).await
         })
     }
@@ -517,6 +522,7 @@ async fn batch_limits_measured_live_connections_per_origin_and_globally() {
     let adapter = TrackedAdapter {
         inner: HttpAdapter::new(HttpPolicy::default()).unwrap(),
         global: Arc::clone(&global),
+        probes: Arc::default(),
         origins: [
             (first.base.clone(), Arc::clone(&a)),
             (second.base.clone(), Arc::clone(&b)),
@@ -572,22 +578,36 @@ fn cli_persistent_queue_skips_completed_and_refuses_changed_manifest() {
     let second = root.path().join("second.bin");
     let contents = format!(
         "1\t{}/file\t{}\t{}\t\tlow\n2\t{}/no-range\t{}\t{}\t\thigh\n",
-        f.base, first.display(), state.display(), f.base, second.display(), state.display()
+        f.base,
+        first.display(),
+        state.display(),
+        f.base,
+        second.display(),
+        state.display()
     );
     fs::write(&manifest, &contents).unwrap();
     let run = || {
         Command::new(env!("CARGO_BIN_EXE_faylink"))
-            .arg("--queue-state").arg(&queue)
-            .arg("--max-tasks").arg("1")
-            .arg("--batch").arg(&manifest)
-            .output().unwrap()
+            .arg("--queue-state")
+            .arg(&queue)
+            .arg("--max-tasks")
+            .arg("1")
+            .arg("--batch")
+            .arg(&manifest)
+            .output()
+            .unwrap()
     };
     assert!(run().status.success());
     assert_eq!(fs::read(&first).unwrap(), expected());
     assert_eq!(fs::read(&second).unwrap(), expected());
     let again = run();
     assert!(again.status.success());
-    assert_eq!(String::from_utf8_lossy(&again.stdout).matches("Already completed").count(), 2);
+    assert_eq!(
+        String::from_utf8_lossy(&again.stdout)
+            .matches("Already completed")
+            .count(),
+        2
+    );
     fs::write(&manifest, contents.replace("low", "normal")).unwrap();
     assert!(!run().status.success());
 }
@@ -601,9 +621,71 @@ async fn persistent_queue_marks_unrecorded_output_for_review() {
     let job = f.job(root.path(), "/file", 1);
     fs::write(&job.destination, b"external").unwrap();
     let mut scheduler = BatchScheduler::new(runtime(1), 1).unwrap();
-    let result = scheduler.download_persistent(vec![job], journal.clone(), false, &Cancellation::default()).await.unwrap();
-    assert!(matches!(&result[0], faylink_runtime::QueueOutcome::Finished(Err(_))));
+    let result = scheduler
+        .download_persistent(vec![job], journal.clone(), false, &Cancellation::default())
+        .await
+        .unwrap();
+    assert!(matches!(
+        &result[0],
+        faylink_runtime::QueueOutcome::Finished(Err(_))
+    ));
     let job = f.job(root.path(), "/file", 1);
-    let result = scheduler.download_persistent(vec![job], journal, false, &Cancellation::default()).await.unwrap();
-    assert!(matches!(&result[0], faylink_runtime::QueueOutcome::Skipped(faylink_runtime::QueueStatus::NeedsReview)));
+    let result = scheduler
+        .download_persistent(vec![job], journal, false, &Cancellation::default())
+        .await
+        .unwrap();
+    assert!(matches!(
+        &result[0],
+        faylink_runtime::QueueOutcome::Skipped(faylink_runtime::QueueStatus::NeedsReview)
+    ));
+}
+
+#[tokio::test]
+async fn batch_priorities_are_stable_with_results_in_manifest_order() {
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let probes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let adapter = TrackedAdapter {
+        inner: HttpAdapter::new(HttpPolicy::default()).unwrap(),
+        global: Arc::default(),
+        origins: [(f.base.clone(), Arc::default())].into_iter().collect(),
+        probes: Arc::clone(&probes),
+    };
+    let runtime = Runtime::new(
+        Arc::new(adapter),
+        NetworkConfig::new(1, 1, 1024, Duration::from_secs(1), 1024).unwrap(),
+    )
+    .with_adaptive(false)
+    .with_retry_policy(RetryPolicy::disabled());
+    let mut scheduler = BatchScheduler::new(runtime, 1).unwrap();
+    let jobs = [
+        ("/no-range?low", Priority::Low),
+        ("/empty?high-first", Priority::High),
+        ("/file?normal", Priority::Normal),
+        ("/file?high-second", Priority::High),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (path, priority))| {
+        let mut job = f.job(root.path(), path, i as u128 + 1);
+        job.spec.priority = priority;
+        job
+    })
+    .collect();
+    let reports = scheduler.download_all(jobs, &Cancellation::default()).await;
+    assert_eq!(
+        reports
+            .into_iter()
+            .map(|r| r.unwrap().bytes)
+            .collect::<Vec<_>>(),
+        vec![8192, 0, 8192, 8192]
+    );
+    let ordered = [
+        "/empty?high-first",
+        "/file?high-second",
+        "/file?normal",
+        "/no-range?low",
+    ]
+    .map(|path| format!("{}{path}", f.base));
+    assert_eq!(probes.lock().unwrap().as_slice(), ordered.as_slice());
 }

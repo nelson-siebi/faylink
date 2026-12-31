@@ -28,7 +28,7 @@ cargo test --workspace --locked
 python -m unittest discover -s tests/fixtures -v
 ```
 
-Current crates: `faylink-domain` (ranges, metadata and lifecycle), `faylink-contracts` (runtime-independent ports), `faylink-config` (versioned TOML policy), `faylink-segment` (bounded range leases), `faylink-engine` (pure coordination). The new `faylink-protocol-http` crate implements real HTTP transport. The separate `faylink-storage` crate provides exclusive task sessions, durable SQLite checkpoints and verified no-clobber publication. The separate `faylink-runtime` crate composes the adapters and coordinator into a local single-task CLI. This is a development increment, not a released downloader. The runtime code was validated on Linux and Windows; macOS runtime validation is pending.
+Current crates: `faylink-domain` (ranges, metadata and lifecycle), `faylink-contracts` (runtime-independent ports), `faylink-config` (versioned TOML policy), `faylink-segment` (bounded range leases), `faylink-engine` (pure coordination). The new `faylink-protocol-http` crate implements real HTTP transport. The separate `faylink-storage` crate provides exclusive task sessions, durable SQLite checkpoints and verified no-clobber publication. The separate `faylink-runtime` crate composes the adapters and coordinator into a local single-task CLI. This is a development increment, not a released downloader. The preceding runtime increment passed Linux, Windows and macOS CI (53022445529); the shared-bandwidth and persistent-queue candidate is still under validation.
 
 Configuration: see [defaults.toml](crates/config/defaults.toml); schema v1 rejects unknown keys and invalid values. See [ADR-002](docs/adr/002-ranged-planning-and-config.md) for planner invariants and limitations.
 

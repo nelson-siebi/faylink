@@ -37,17 +37,17 @@
 - Previous network runtime CI 53022445529 completed successfully on Linux, Windows and macOS.
 - Shared application-read token bucket, stable task priority and SQLite persistent batch journal, explicit failed-task retry and conservative ambiguous-output handling.
 - Large 2 GiB streaming stress scenario with a deliberate HTTP connection cut and digest verification; CI required to establish actual result.
-- Python fixture tests passed locally; Rust toolchain unavailable in restored environment. Hosted compile, format, tests and stress pending.
+- Python fixture tests passed locally; Rust toolchain unavailable in restored environment. Candidate 37eaca1 (CI 53057749603): Linux and Windows compile, Clippy, Rust tests and eight Python fixtures passed. Formatting failed; subsequent commit applies the exact CI rustfmt diff and adds a stable-dispatch priority test. macOS and the 2 GiB stress result remain pending.
 
 ## Next steps
-1. Verify the pending macOS runtime CI and fix any failures; add disk-full, interrupted initialization and finalization recovery tests.
-2. Verify shared-bandwidth/persistent-queue CI; next extend scheduler with progress events, automatic per-origin cooldown, rate limits and priorities.
+1. Add disk-full, interrupted initialization and finalization recovery tests.
+2. Verify shared-bandwidth/persistent-queue CI; next extend scheduler with progress events and automatic per-origin cooldown.
 3. Complete HTTP-date Retry-After, explicit cancellation/failure transitions, redirect and source-refresh policy, HTTPS/HTTP2 integration testing, dependency audit/MSRV.
 4. Only mark v0.2 completed when actual disk downloads, fallback, integrity and durable recovery are validated.
 
 ## Known limits
-First composed disk-writing engine and development CLI are validated on Linux and Windows; macOS runtime validation pending. Batch scheduler and adaptive controller validated on Linux and Windows; no production daemon/API or UI. HTTP adapter supports only explicitly authorized local use; do not expose it as a remote gateway without SSRF protections. TLS configured but not integration-tested. Redirects, proxies and credential forwarding disabled/unsupported. Cancellation remains cooperative. Planner lease IDs are task-session scoped; storage adds persisted epochs and an exclusive OS lock. Integration must bind both correctly. The planner only redistributes stopped/unleased tails. Durable progress acknowledgments still require external persistence. No benchmarks or security audit.
+The preceding disk-writing engine, CLI, batch scheduler and adaptive controller passed CI on Linux, Windows and macOS; no production daemon/API or UI. HTTP adapter supports only explicitly authorized local use; do not expose it as a remote gateway without SSRF protections. TLS configured but not integration-tested. Redirects, proxies and credential forwarding disabled/unsupported. Cancellation remains cooperative. Planner lease IDs are task-session scoped; storage adds persisted epochs and an exclusive OS lock. Integration must bind both correctly. The planner only redistributes stopped/unleased tails. Durable progress acknowledgments still require external persistence. Synthetic loopback benchmarks exist; no WAN benchmarks or security audit.
 
 Storage limits: known-size strong-validator transfers only; blocking serialized I/O, trusted local paths only, no automatic repair of interrupted initial creation, no DB-to-final-file atomic transaction, no physical power-loss tests, and directory syncing is Unix-only. Publication requires extra disk space.
 
-Runtime limits: checkpoint batching, bounded retries and global/per-origin limits within a single scheduler. No resumable sequential path, progress UI, graceful CLI signal handler, cross-process scheduler or global rate limiter. No atomic DB Completed/final-file protocol; verified partials remain until a future cleanup policy.
+Runtime limits: checkpoint batching, bounded retries and global/per-origin limits within a single scheduler. No resumable sequential path, progress UI, graceful CLI signal handler, cross-process scheduler. The candidate adds a shared application-read rate cap, not a wire-level or system-wide limiter. No atomic DB Completed/final-file protocol; verified partials remain until a future cleanup policy.

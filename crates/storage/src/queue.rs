@@ -46,7 +46,13 @@ impl QueueJournal {
         if ids.is_empty() || ids.len() > 1024 || !fs::symlink_metadata(root)?.is_dir() {
             return Err(StorageError::InvalidPath);
         }
-        for name in ["queue.lock", "queue.sqlite3", "queue.sqlite3-journal", "queue.sqlite3-wal", "queue.sqlite3-shm"] {
+        for name in [
+            "queue.lock",
+            "queue.sqlite3",
+            "queue.sqlite3-journal",
+            "queue.sqlite3-wal",
+            "queue.sqlite3-shm",
+        ] {
             check_regular_if_exists(&root.join(name))?;
         }
         let lock = OpenOptions::new()
@@ -61,7 +67,13 @@ impl QueueJournal {
         let tx = db.transaction()?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS queue_meta (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, fingerprint BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS jobs (position INTEGER NOT NULL UNIQUE, id TEXT PRIMARY KEY, status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 4));")?;
-        let previous: Option<(i64, Vec<u8>)> = tx.query_row("SELECT version,fingerprint FROM queue_meta WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let previous: Option<(i64, Vec<u8>)> = tx
+            .query_row(
+                "SELECT version,fingerprint FROM queue_meta WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
         if let Some((version, old)) = previous {
             if version != 1 || old.as_slice() != fingerprint {
                 return Err(StorageError::SourceChanged);
@@ -71,15 +83,25 @@ impl QueueJournal {
                 return Err(StorageError::InvalidCheckpoint);
             }
             for (position, id) in ids.iter().enumerate() {
-                let stored: String = tx.query_row("SELECT id FROM jobs WHERE position=?1", [position as i64], |r| r.get(0))?;
+                let stored: String = tx.query_row(
+                    "SELECT id FROM jobs WHERE position=?1",
+                    [position as i64],
+                    |r| r.get(0),
+                )?;
                 if stored != key(*id) {
                     return Err(StorageError::InvalidCheckpoint);
                 }
             }
         } else {
-            tx.execute("INSERT INTO queue_meta VALUES (1,1,?1)", [fingerprint.as_slice()])?;
+            tx.execute(
+                "INSERT INTO queue_meta VALUES (1,1,?1)",
+                [fingerprint.as_slice()],
+            )?;
             for (position, id) in ids.iter().enumerate() {
-                tx.execute("INSERT INTO jobs VALUES (?1,?2,0)", params![position as i64, key(*id)])?;
+                tx.execute(
+                    "INSERT INTO jobs VALUES (?1,?2,0)",
+                    params![position as i64, key(*id)],
+                )?;
             }
         }
         // A killed worker is never still running after this exclusive reopen.
@@ -94,7 +116,9 @@ impl QueueJournal {
 
     pub fn status(&self, id: TaskId) -> Result<QueueStatus, StorageError> {
         let db = self.db.lock().map_err(|_| StorageError::Poisoned)?;
-        let status = db.query_row("SELECT status FROM jobs WHERE id=?1", [key(id)], |r| r.get(0))?;
+        let status = db.query_row("SELECT status FROM jobs WHERE id=?1", [key(id)], |r| {
+            r.get(0)
+        })?;
         QueueStatus::decode(status)
     }
 
@@ -104,16 +128,28 @@ impl QueueJournal {
         expected: QueueStatus,
         next: QueueStatus,
     ) -> Result<(), StorageError> {
-        let allowed = matches!((expected, next),
-            (QueueStatus::Pending, QueueStatus::Running | QueueStatus::NeedsReview)
-            | (QueueStatus::Running, QueueStatus::Pending | QueueStatus::Completed | QueueStatus::Failed | QueueStatus::NeedsReview)
-            | (QueueStatus::Failed, QueueStatus::Pending));
+        let allowed = matches!(
+            (expected, next),
+            (
+                QueueStatus::Pending,
+                QueueStatus::Running | QueueStatus::NeedsReview
+            ) | (
+                QueueStatus::Running,
+                QueueStatus::Pending
+                    | QueueStatus::Completed
+                    | QueueStatus::Failed
+                    | QueueStatus::NeedsReview
+            ) | (QueueStatus::Failed, QueueStatus::Pending)
+        );
         if !allowed {
             return Err(StorageError::InvalidCheckpoint);
         }
         let db = self.db.lock().map_err(|_| StorageError::Poisoned)?;
-        if db.execute("UPDATE jobs SET status=?1 WHERE id=?2 AND status=?3",
-            params![next as i64, key(id), expected as i64])? != 1 {
+        if db.execute(
+            "UPDATE jobs SET status=?1 WHERE id=?2 AND status=?3",
+            params![next as i64, key(id), expected as i64],
+        )? != 1
+        {
             return Err(StorageError::InvalidCheckpoint);
         }
         Ok(())
@@ -133,14 +169,22 @@ mod tests {
         let fingerprint = [7; 32];
         let journal = QueueJournal::open(root.path(), fingerprint, &ids).unwrap();
         assert!(QueueJournal::open(root.path(), fingerprint, &ids).is_err());
-        journal.transition(a, QueueStatus::Pending, QueueStatus::Running).unwrap();
-        journal.transition(b, QueueStatus::Pending, QueueStatus::Running).unwrap();
-        journal.transition(b, QueueStatus::Running, QueueStatus::Completed).unwrap();
+        journal
+            .transition(a, QueueStatus::Pending, QueueStatus::Running)
+            .unwrap();
+        journal
+            .transition(b, QueueStatus::Pending, QueueStatus::Running)
+            .unwrap();
+        journal
+            .transition(b, QueueStatus::Running, QueueStatus::Completed)
+            .unwrap();
         drop(journal);
         assert!(QueueJournal::open(root.path(), [8; 32], &ids).is_err());
         let journal = QueueJournal::open(root.path(), fingerprint, &ids).unwrap();
         assert_eq!(journal.status(a).unwrap(), QueueStatus::Pending);
         assert_eq!(journal.status(b).unwrap(), QueueStatus::Completed);
-        assert!(journal.transition(b, QueueStatus::Completed, QueueStatus::Pending).is_err());
+        assert!(journal
+            .transition(b, QueueStatus::Completed, QueueStatus::Pending)
+            .is_err());
     }
 }
