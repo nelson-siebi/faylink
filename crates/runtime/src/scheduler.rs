@@ -73,14 +73,17 @@ impl BatchScheduler {
                 }
             }
             while active.len() < self.max_tasks as usize && reserved < global_cap {
-                let Some(position) = queue.iter().position(|p| {
-                    origins.get(&p.origin).copied().unwrap_or(0) < origin_cap
-                }) else {
+                let Some(position) = queue
+                    .iter()
+                    .position(|p| origins.get(&p.origin).copied().unwrap_or(0) < origin_cap)
+                else {
                     break;
                 };
                 let pending = queue.remove(position).expect("position exists");
                 let origin_used = origins.entry(pending.origin.clone()).or_default();
-                let quota = fair_share.min(global_cap - reserved).min(origin_cap - *origin_used);
+                let quota = fair_share
+                    .min(global_cap - reserved)
+                    .min(origin_cap - *origin_used);
                 *origin_used += quota;
                 reserved += quota;
                 let mut runtime = self.runtime.clone();
@@ -90,13 +93,18 @@ impl BatchScheduler {
                     config.min_segment_bytes(),
                     config.measurement_window(),
                     config.buffer_bytes(),
-                ).expect("bounded reservation");
+                )
+                .expect("bounded reservation");
                 let token = cancel.clone();
                 let Pending { index, job, origin } = pending;
                 let handle = workers.spawn(async move { runtime.download(&job, &token).await });
                 active.insert(
                     handle.id(),
-                    Reservation { index, origin, workers: quota },
+                    Reservation {
+                        index,
+                        origin,
+                        workers: quota,
+                    },
                 );
             }
             let Some(joined) = workers.join_next_with_id().await else {
@@ -108,13 +116,18 @@ impl BatchScheduler {
             };
             let reservation = active.remove(&id).expect("tracked task");
             reserved -= reservation.workers;
-            let used = origins.get_mut(&reservation.origin).expect("tracked origin");
+            let used = origins
+                .get_mut(&reservation.origin)
+                .expect("tracked origin");
             *used -= reservation.workers;
             if *used == 0 {
                 origins.remove(&reservation.origin);
             }
             results[reservation.index] = Some(result);
         }
-        results.into_iter().map(|r| r.unwrap_or(Err(RuntimeError::Worker))).collect()
+        results
+            .into_iter()
+            .map(|r| r.unwrap_or(Err(RuntimeError::Worker)))
+            .collect()
     }
 }

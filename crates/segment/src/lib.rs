@@ -207,7 +207,9 @@ impl SegmentPlanner {
             generation,
             range: SegmentRange::new(
                 slot.durable_end,
-                slot.durable_end.saturating_add(max_bytes).min(slot.range.end()),
+                slot.durable_end
+                    .saturating_add(max_bytes)
+                    .min(slot.range.end()),
             )
             .expect("pending range"),
         };

@@ -219,7 +219,6 @@ impl ProtocolAdapter for HttpAdapter {
         Ok(source_url(source)?.origin().ascii_serialization())
     }
 
-
     fn probe<'a>(
         &'a self,
         source: &'a SourceRef,

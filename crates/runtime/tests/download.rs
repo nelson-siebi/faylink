@@ -1,5 +1,5 @@
 use faylink_config::NetworkConfig;
-use faylink_contracts::{Cancellation, SourceRef};
+use faylink_contracts::{Cancellation, ProtocolAdapter, SourceRef};
 use faylink_domain::{Priority, ResourceId, TaskId, TaskSpec};
 use faylink_protocol_http::{HttpAdapter, HttpPolicy};
 use faylink_runtime::{BatchScheduler, DownloadJob, RetryPolicy, Runtime, TransferMode};
@@ -267,20 +267,40 @@ async fn retries_interruption_and_respects_server_backoff() {
         RetryPolicy::new(3, Duration::from_millis(10), Duration::from_secs(2)).unwrap(),
     );
     let job = f.job(root.path(), "/interrupt-once", 1);
-    let report = runtime.download(&job, &Cancellation::default()).await.unwrap();
+    let report = runtime
+        .download(&job, &Cancellation::default())
+        .await
+        .unwrap();
     assert_eq!(report.attempts, 2);
     assert!(report.resumed_bytes > 0);
     assert_eq!(fs::read(&job.destination).unwrap(), expected());
+    let changed = f.job(root.path(), "/interrupt-change", 5);
+    assert!(matches!(
+        runtime.download(&changed, &Cancellation::default()).await,
+        Err(faylink_runtime::RuntimeError::Transfer(
+            faylink_domain::DownloadError::SourceChanged
+        ))
+    ));
+    assert!(!changed.destination.exists());
     let job = f.job(root.path(), "/retry-after", 2);
     let start = std::time::Instant::now();
-    let report = runtime.download(&job, &Cancellation::default()).await.unwrap();
+    let report = runtime
+        .download(&job, &Cancellation::default())
+        .await
+        .unwrap();
     assert_eq!(report.attempts, 2);
     assert!(start.elapsed() >= Duration::from_secs(1));
     let job = f.job(root.path(), "/retry-deferred", 3);
-    assert!(runtime.download(&job, &Cancellation::default()).await.is_err());
+    assert!(runtime
+        .download(&job, &Cancellation::default())
+        .await
+        .is_err());
     assert!(!job.destination.exists());
     let job = f.job(root.path(), "/unavailable", 4);
-    assert!(runtime.download(&job, &Cancellation::default()).await.is_err());
+    assert!(runtime
+        .download(&job, &Cancellation::default())
+        .await
+        .is_err());
     assert!(!job.destination.exists());
 }
 
@@ -301,7 +321,9 @@ async fn cancel_during_backoff_does_not_publish() {
     let started = std::time::Instant::now();
     assert!(matches!(
         runtime.download(&job, &cancel).await,
-        Err(faylink_runtime::RuntimeError::Transfer(faylink_domain::DownloadError::Cancelled))
+        Err(faylink_runtime::RuntimeError::Transfer(
+            faylink_domain::DownloadError::Cancelled
+        ))
     ));
     assert!(started.elapsed() < Duration::from_secs(2));
     assert!(!job.destination.exists());
@@ -318,7 +340,10 @@ async fn adaptive_waves_finish_exact_bytes_within_worker_budget() {
     )
     .with_checkpoint_bytes(4096)
     .unwrap();
-    let report = runtime.download(&job, &Cancellation::default()).await.unwrap();
+    let report = runtime
+        .download(&job, &Cancellation::default())
+        .await
+        .unwrap();
     assert!((2..=4).contains(&report.peak_workers));
     assert_eq!(fs::read(&job.destination).unwrap(), expected().repeat(16));
 }
@@ -365,7 +390,12 @@ fn cli_batch_runs_two_downloads() {
         &manifest,
         format!(
             "1\t{}/file\t{}\t{}\n2\t{}/no-range\t{}\t{}\n",
-            f.base, first.display(), state.display(), f.base, second.display(), state.display()
+            f.base,
+            first.display(),
+            state.display(),
+            f.base,
+            second.display(),
+            state.display()
         ),
     )
     .unwrap();
@@ -377,4 +407,139 @@ fn cli_batch_runs_two_downloads() {
     assert!(status.success());
     assert_eq!(fs::read(first).unwrap(), expected());
     assert_eq!(fs::read(second).unwrap(), expected());
+}
+
+#[derive(Default)]
+struct ConnectionCount {
+    active: std::sync::atomic::AtomicUsize,
+    peak: std::sync::atomic::AtomicUsize,
+}
+
+struct CountGuard {
+    global: Arc<ConnectionCount>,
+    origin: Arc<ConnectionCount>,
+}
+
+impl CountGuard {
+    fn new(global: Arc<ConnectionCount>, origin: Arc<ConnectionCount>) -> Self {
+        use std::sync::atomic::Ordering::SeqCst;
+        for count in [&global, &origin] {
+            let value = count.active.fetch_add(1, SeqCst) + 1;
+            count.peak.fetch_max(value, SeqCst);
+        }
+        Self { global, origin }
+    }
+}
+
+impl Drop for CountGuard {
+    fn drop(&mut self) {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.global.active.fetch_sub(1, SeqCst);
+        self.origin.active.fetch_sub(1, SeqCst);
+    }
+}
+
+struct TrackedAdapter {
+    inner: HttpAdapter,
+    global: Arc<ConnectionCount>,
+    origins: std::collections::HashMap<String, Arc<ConnectionCount>>,
+}
+
+impl TrackedAdapter {
+    fn guard(&self, source: &SourceRef) -> Result<CountGuard, faylink_domain::DownloadError> {
+        let key = self.inner.origin_key(source)?;
+        Ok(CountGuard::new(
+            Arc::clone(&self.global),
+            Arc::clone(self.origins.get(&key).unwrap()),
+        ))
+    }
+}
+
+struct TrackedStream {
+    stream: Box<dyn faylink_contracts::ByteStream>,
+    _guard: CountGuard,
+}
+
+impl faylink_contracts::ByteStream for TrackedStream {
+    fn read<'a>(
+        &'a mut self,
+        buffer: &'a mut [u8],
+        cancel: &'a Cancellation,
+    ) -> faylink_contracts::PortFuture<'a, usize> {
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            self.stream.read(buffer, cancel).await
+        })
+    }
+}
+
+impl faylink_contracts::ProtocolAdapter for TrackedAdapter {
+    fn origin_key(&self, source: &SourceRef) -> Result<String, faylink_domain::DownloadError> {
+        self.inner.origin_key(source)
+    }
+
+    fn probe<'a>(
+        &'a self,
+        source: &'a SourceRef,
+        cancel: &'a Cancellation,
+    ) -> faylink_contracts::PortFuture<'a, faylink_contracts::SourceMetadata> {
+        Box::pin(async move {
+            let _guard = self.guard(source)?;
+            self.inner.probe(source, cancel).await
+        })
+    }
+
+    fn open<'a>(
+        &'a self,
+        request: faylink_contracts::TransferRequest<'a>,
+        cancel: &'a Cancellation,
+    ) -> faylink_contracts::PortFuture<'a, Box<dyn faylink_contracts::ByteStream>> {
+        Box::pin(async move {
+            let guard = self.guard(request.source)?;
+            let stream = self.inner.open(request, cancel).await?;
+            Ok(Box::new(TrackedStream {
+                stream,
+                _guard: guard,
+            }) as Box<dyn faylink_contracts::ByteStream>)
+        })
+    }
+}
+
+#[tokio::test]
+async fn batch_limits_measured_live_connections_per_origin_and_globally() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let first = Fixture::start();
+    let second = Fixture::start();
+    let root = tempdir().unwrap();
+    let global = Arc::new(ConnectionCount::default());
+    let a = Arc::new(ConnectionCount::default());
+    let b = Arc::new(ConnectionCount::default());
+    let adapter = TrackedAdapter {
+        inner: HttpAdapter::new(HttpPolicy::default()).unwrap(),
+        global: Arc::clone(&global),
+        origins: [
+            (first.base.clone(), Arc::clone(&a)),
+            (second.base.clone(), Arc::clone(&b)),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    let runtime = Runtime::new(
+        Arc::new(adapter),
+        NetworkConfig::new(4, 2, 1024, Duration::from_secs(1), 1024).unwrap(),
+    )
+    .with_adaptive(false);
+    let mut scheduler = BatchScheduler::new(runtime, 4).unwrap();
+    let jobs = (1..=6)
+        .map(|i| {
+            let fixture = if i <= 4 { &first } else { &second };
+            fixture.job(root.path(), "/file", i)
+        })
+        .collect();
+    let reports = scheduler.download_all(jobs, &Cancellation::default()).await;
+    assert!(reports.iter().all(Result::is_ok));
+    assert!((2..=4).contains(&global.peak.load(SeqCst)));
+    assert!(a.peak.load(SeqCst) <= 2);
+    assert!(b.peak.load(SeqCst) <= 2);
+    assert_eq!(global.active.load(SeqCst), 0);
 }

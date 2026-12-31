@@ -1,4 +1,8 @@
-use crate::{blocking, policy::{prefer_error, AdaptiveController}, DownloadJob, DownloadReport, Runtime, RuntimeError, TransferMode};
+use crate::{
+    blocking,
+    policy::{prefer_error, AdaptiveController},
+    DownloadJob, DownloadReport, Runtime, RuntimeError, TransferMode,
+};
 use faylink_contracts::{Cancellation, SourceMetadata, TransferRequest};
 use faylink_domain::{DownloadError, SegmentRange, TaskState};
 use faylink_engine::{TaskLease, TransferSession};
@@ -51,7 +55,11 @@ pub(super) async fn download(
         stop: Cancellation::default(),
     });
     let wave_bytes = if runtime.adaptive {
-        runtime.config.min_segment_bytes().saturating_mul(4).clamp(4096, 8 * 1024 * 1024)
+        runtime
+            .config
+            .min_segment_bytes()
+            .saturating_mul(4)
+            .clamp(4096, 8 * 1024 * 1024)
     } else {
         u64::MAX
     };
@@ -76,7 +84,10 @@ pub(super) async fn download(
         })
         .await?;
         let wave_workers = leases.len() as u32;
-        let wave_size = leases.iter().map(|lease| lease.lease().range().byte_len()).sum();
+        let wave_size = leases
+            .iter()
+            .map(|lease| lease.lease().range().byte_len())
+            .sum();
         controller.started(wave_workers);
         let started = std::time::Instant::now();
         let mut workers = JoinSet::new();
@@ -188,7 +199,9 @@ impl WorkerContext {
             while filled < limit {
                 self.check()?;
                 let read_end = limit.min(filled + self.buffer_bytes);
-                let count = stream.read(&mut buffer[filled..read_end], &self.cancel).await?;
+                let count = stream
+                    .read(&mut buffer[filled..read_end], &self.cancel)
+                    .await?;
                 if count == 0 || count > read_end - filled {
                     return Err(DownloadError::InvalidResponse.into());
                 }

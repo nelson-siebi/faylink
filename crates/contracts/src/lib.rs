@@ -78,7 +78,6 @@ pub trait ProtocolAdapter: Send + Sync {
         Ok(String::new())
     }
 
-
     fn probe<'a>(
         &'a self,
         source: &'a SourceRef,

@@ -31,7 +31,7 @@
 - Adds bounded planner windows and deterministic adaptive policy, fixed baseline switch and measured-throughput feedback at wave boundaries.
 - Groups durable checkpoint writes into configurable batches while preserving data-sync-before-SQLite ordering.
 - Adds policy/planner and real HTTP retry, cancellation, adaptive, batch and CLI tests, plus a verified synthetic comparison harness for release Faylink, Python and optional aria2/external clients.
-- Python fixture tests and baseline benchmark passed locally; Rust toolchain remains unavailable locally. Hosted CI must validate the exact candidate. IDM is not available in the local environment and is not measured.
+- Python fixture tests and baseline benchmark passed locally; Rust toolchain remains unavailable locally. First candidate 5e02cc3: Windows and Linux Rust tests and Clippy passed, format check required corrections. Follow-up adds instrumented live connection counts, source-change-on-reconnect coverage, separate-process Python baseline and optional GNU time RSS/CPU; exact revision requires fresh CI. IDM is not available in the local environment and is not measured.
 
 ## Next steps
 1. Verify the pending macOS runtime CI and fix any failures; add disk-full, interrupted initialization and finalization recovery tests.

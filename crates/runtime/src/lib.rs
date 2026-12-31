@@ -5,14 +5,14 @@ mod ranged;
 mod scheduler;
 mod sequential;
 
-pub use policy::RetryPolicy;
-pub use scheduler::BatchScheduler;
-use policy::{wait_retry, AdaptiveController};
 use faylink_config::NetworkConfig;
 use faylink_contracts::{Cancellation, ProtocolAdapter, SourceRef};
 use faylink_domain::{DownloadError, TaskSpec};
 use faylink_engine::EngineError;
 use faylink_storage::StorageError;
+pub use policy::RetryPolicy;
+use policy::{wait_retry, AdaptiveController};
+pub use scheduler::BatchScheduler;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -121,7 +121,9 @@ impl Runtime {
         let mut identity = None;
         let mut attempt = 1;
         loop {
-            let result = self.download_attempt(job, cancel, &mut identity, &mut controller).await;
+            let result = self
+                .download_attempt(job, cancel, &mut identity, &mut controller)
+                .await;
             match result {
                 Ok(mut report) => {
                     report.attempts = attempt;

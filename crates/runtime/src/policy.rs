@@ -23,18 +23,28 @@ impl RetryPolicy {
         {
             return None;
         }
-        Some(Self { attempts, initial, maximum })
+        Some(Self {
+            attempts,
+            initial,
+            maximum,
+        })
     }
 
     pub fn disabled() -> Self {
-        Self { attempts: 1, ..Self::default() }
+        Self {
+            attempts: 1,
+            ..Self::default()
+        }
     }
 
     pub(crate) fn delay(self, attempt: u32, error: &RuntimeError) -> Option<Duration> {
         if attempt >= self.attempts {
             return None;
         }
-        let base = self.initial.saturating_mul(1 << attempt.saturating_sub(1)).min(self.maximum);
+        let base = self
+            .initial
+            .saturating_mul(1 << attempt.saturating_sub(1))
+            .min(self.maximum);
         match error {
             RuntimeError::Transfer(DownloadError::TransientNetwork) => Some(base),
             RuntimeError::Transfer(DownloadError::RetryAfter(delay)) if *delay <= self.maximum => {
@@ -159,7 +169,12 @@ mod tests {
         let after = |n| RuntimeError::Transfer(DownloadError::RetryAfter(Duration::from_secs(n)));
         assert_eq!(p.delay(1, &after(5)), Some(Duration::from_secs(5)));
         assert_eq!(p.delay(1, &after(10)), None);
-        for error in [DownloadError::Integrity, DownloadError::SourceChanged, DownloadError::Cancelled, DownloadError::RetryDeferred] {
+        for error in [
+            DownloadError::Integrity,
+            DownloadError::SourceChanged,
+            DownloadError::Cancelled,
+            DownloadError::RetryDeferred,
+        ] {
             assert_eq!(p.delay(1, &RuntimeError::Transfer(error)), None);
         }
     }

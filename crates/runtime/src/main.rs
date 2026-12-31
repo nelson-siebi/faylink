@@ -137,7 +137,10 @@ fn print_report(report: DownloadReport) {
     for byte in report.sha256 {
         print!("{byte:02x}");
     }
-    println!(", attempts {}, peak workers {}", report.attempts, report.peak_workers);
+    println!(
+        ", attempts {}, peak workers {}",
+        report.attempts, report.peak_workers
+    );
 }
 
 async fn run() -> Result<(), &'static str> {
@@ -147,7 +150,8 @@ async fn run() -> Result<(), &'static str> {
         return Ok(());
     }
     let options = options(&mut args)?;
-    let adapter = HttpAdapter::new(HttpPolicy::default()).map_err(|_| "HTTP initialization failed")?;
+    let adapter =
+        HttpAdapter::new(HttpPolicy::default()).map_err(|_| "HTTP initialization failed")?;
     let mut runtime = Runtime::new(Arc::new(adapter), options.config)
         .with_retry_policy(options.retry)
         .with_adaptive(options.adaptive)
@@ -159,10 +163,17 @@ async fn run() -> Result<(), &'static str> {
             return Err(USAGE);
         }
         let jobs = batch(&args[1])?;
-        let limit = options.max_tasks.unwrap_or(4.min(options.config.global_workers()));
+        let limit = options
+            .max_tasks
+            .unwrap_or(4.min(options.config.global_workers()));
         let mut scheduler = BatchScheduler::new(runtime, limit).ok_or("Invalid task limit")?;
         let mut failed = false;
-        for (index, result) in scheduler.download_all(jobs, &cancel).await.into_iter().enumerate() {
+        for (index, result) in scheduler
+            .download_all(jobs, &cancel)
+            .await
+            .into_iter()
+            .enumerate()
+        {
             print!("Task {}: ", index + 1);
             match result {
                 Ok(report) => print_report(report),

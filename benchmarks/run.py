@@ -11,21 +11,12 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests" / "fixtures"))
 from http_server import DATA, build_server  # noqa: E402
 
 SIZE = 8 * 1024 * 1024
 EXPECTED = hashlib.sha256(DATA * 1024).hexdigest()
-
-
-def python_download(url, destination):
-    with urllib.request.urlopen(url, timeout=30) as response, destination.open("wb") as file:
-        shutil.copyfileobj(response, file, length=65536)
-        file.flush()
-        import os
-        os.fsync(file.fileno())
 
 
 def main():
@@ -37,7 +28,7 @@ def main():
     parser.add_argument("--external-command", nargs="+",
                         help="foreground command with literal {url} and {destination} placeholders")
     args = parser.parse_args()
-    clients = [("python-urllib", None)]
+    clients = [("python-urllib", [sys.executable, str(Path(__file__).with_name("python_client.py").resolve()), "{url}", "{destination}"])]
     if args.faylink:
         binary = args.faylink.resolve(strict=True)
         for label, flags in (
@@ -70,27 +61,34 @@ def main():
                     values = {"url": url, "destination": str(destination),
                               "workspace": str(folder / "state"), "parent": str(folder),
                               "name": destination.name}
+                    argv = [arg.format(**values) for arg in command]
+                    metrics_file = folder / "metrics.txt"
+                    gnu_time = Path("/usr/bin/time")
+                    measured = platform.system() == "Linux" and gnu_time.is_file()
+                    if measured:
+                        argv = [str(gnu_time), "-f", "%M %U %S", "-o", str(metrics_file), *argv]
                     start = time.perf_counter()
-                    if command is None:
-                        python_download(url, destination)
-                    else:
-                        argv = [arg.format(**values) for arg in command]
-                        subprocess.run(argv, check=True, timeout=120,
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    subprocess.run(argv, check=True, timeout=120,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                     seconds = time.perf_counter() - start
+                    metrics = {}
+                    if measured:
+                        rss, user, system = metrics_file.read_text().strip().split()
+                        metrics = {"peak_rss_kib": int(rss), "cpu_user_seconds": float(user),
+                                   "cpu_system_seconds": float(system)}
                     digest = hashlib.sha256(destination.read_bytes()).hexdigest()
                     if destination.stat().st_size != SIZE or digest != EXPECTED:
                         raise RuntimeError(f"{label} produced incorrect bytes")
                     rows.append({"client": label, "repeat": index + 1,
                                  "bytes": SIZE, "seconds": round(seconds, 6),
                                  "mib_per_second": round(SIZE / 1048576 / seconds, 3),
-                                 "sha256": digest})
+                                 "sha256": digest, **metrics})
         finally:
             server.shutdown()
             thread.join(timeout=5)
     print(json.dumps({"environment": platform.platform(), "fixture": "loopback synthetic 8 MiB",
                       "note": "end-to-end wall time; includes startup/disk work; durability policies differ",
-                      "excluded": [] if args.aria2 else ["aria2 unavailable"],
+                      "excluded": ([] if args.aria2 else ["aria2 unavailable"]) + ([] if args.external_command else ["IDM/external client not supplied"]),
                       "results": rows}, indent=2))
 
 

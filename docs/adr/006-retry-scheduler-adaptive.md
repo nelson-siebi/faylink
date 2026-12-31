@@ -33,7 +33,8 @@ Status: implementation candidate; hosted CI required.
   TSV batch files are size/count limited, locally trusted, and not logged.
   Source URLs on CLI or manifest may contain sensitive tokens; protect files.
 - Benchmark is synthetic loopback, identical 8 MiB data, fresh workspace/output,
-  rotated order, SHA-256 verification. Report end-to-end wall time, not WAN
+  rotated order, SHA-256 verification. Separate child processes, optional GNU time
+  per-client peak RSS and CPU on Linux. Report end-to-end wall time, not WAN
   performance. Different clients have different durability/finalization policies.
   Compare release adaptive/fixed/checkpoint baselines, Python and aria2 when
   installed; proprietary IDM must be supplied as an authorized foreground
@@ -42,4 +43,4 @@ Status: implementation candidate; hosted CI required.
 Future: global rate limiting and per-origin cooldown, jitter and HTTP-date parsing,
 priority/persistent queue, checkpoint batching experiments under network loss,
 latency-aware policy, managed disk quota, finalization protocol, HTTPS and HTTP/2
-integration tests, real controlled WAN benchmarks and CPU/RSS measurement.
+integration tests, real controlled WAN benchmarks and repeated controlled CPU/RSS measurement.
