@@ -22,3 +22,13 @@ jobs:
         if: "!cancelled()"
       - run: python -m unittest discover -s tests/fixtures -v
         if: "!cancelled()"
+      - run: cargo +stable build --release --locked -p faylink-runtime --bin faylink
+        if: "runner.os == 'Linux' && !cancelled()"
+      - name: Optional aria2 benchmark client
+        if: "runner.os == 'Linux' && !cancelled()"
+        continue-on-error: true
+        timeout-minutes: 3
+        run: command -v aria2c || (sudo apt-get update -qq && sudo apt-get install -y aria2)
+      - name: Verified loopback release benchmark
+        if: "runner.os == 'Linux' && !cancelled()"
+        run: python benchmarks/run.py --faylink target/release/faylink --repeats 2

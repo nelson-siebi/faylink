@@ -72,6 +72,13 @@ pub trait ByteStream: Send {
 }
 
 pub trait ProtocolAdapter: Send + Sync {
+    /// Canonical origin key for shared concurrency limits. Unknown adapters
+    /// conservatively share one bucket. Never use credentials in this value.
+    fn origin_key(&self, _source: &SourceRef) -> Result<String, DownloadError> {
+        Ok(String::new())
+    }
+
+
     fn probe<'a>(
         &'a self,
         source: &'a SourceRef,

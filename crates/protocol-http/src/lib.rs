@@ -134,7 +134,7 @@ impl HttpAdapter {
                 }
                 Err(DownloadError::InvalidResponse)
             }
-            status => Err(status_error(status)),
+            status => Err(status_error(status, response.headers())),
         }
     }
 
@@ -208,13 +208,18 @@ impl HttpAdapter {
                 }
                 size
             }
-            (_, status) => return Err(status_error(status)),
+            (_, status) => return Err(status_error(status, response.headers())),
         };
         Ok(Box::new(HttpStream::new(response, size)))
     }
 }
 
 impl ProtocolAdapter for HttpAdapter {
+    fn origin_key(&self, source: &SourceRef) -> Result<String, DownloadError> {
+        Ok(source_url(source)?.origin().ascii_serialization())
+    }
+
+
     fn probe<'a>(
         &'a self,
         source: &'a SourceRef,
@@ -245,7 +250,20 @@ fn source_url(source: &SourceRef) -> Result<Url, DownloadError> {
     Ok(url)
 }
 
-fn status_error(status: StatusCode) -> DownloadError {
+fn status_error(status: StatusCode, headers: &reqwest::header::HeaderMap) -> DownloadError {
+    if matches!(status.as_u16(), 429 | 503) {
+        match unique(headers, reqwest::header::RETRY_AFTER) {
+            Ok(Some(value)) if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) => {
+                return value
+                    .parse::<u64>()
+                    .map(|seconds| DownloadError::RetryAfter(Duration::from_secs(seconds)))
+                    .unwrap_or(DownloadError::RetryDeferred);
+            }
+            // Never ignore an unsupported or malformed server-directed delay.
+            Ok(Some(_)) | Err(_) => return DownloadError::RetryDeferred,
+            Ok(None) => {}
+        }
+    }
     match status.as_u16() {
         300..=399 => DownloadError::RedirectUnsupported,
         401 | 407 => DownloadError::AuthenticationRequired,

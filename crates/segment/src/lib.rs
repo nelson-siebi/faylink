@@ -141,6 +141,19 @@ impl SegmentPlanner {
     /// Split only unleased tails. Never reassign bytes while an old worker owns them.
     /// Lowering target does not revoke active leases; it prevents new allocation.
     pub fn acquire(&mut self, target_workers: u32) -> Result<Option<Lease>, PlanError> {
+        self.acquire_bounded(target_workers, u64::MAX)
+    }
+
+    /// Issue only a bounded prefix of an unleased tail, enabling policy updates
+    /// at safe wave boundaries without revoking a live worker.
+    pub fn acquire_bounded(
+        &mut self,
+        target_workers: u32,
+        max_bytes: u64,
+    ) -> Result<Option<Lease>, PlanError> {
+        if max_bytes == 0 {
+            return Err(PlanError::InvalidPolicy);
+        }
         let target = (target_workers as usize).min(self.max_workers);
         if self.active_count() >= target {
             return Ok(None);
@@ -192,7 +205,11 @@ impl SegmentPlanner {
             .ok_or(PlanError::GenerationExhausted)?;
         let lease = Lease {
             generation,
-            range: SegmentRange::new(slot.durable_end, slot.range.end()).expect("pending range"),
+            range: SegmentRange::new(
+                slot.durable_end,
+                slot.durable_end.saturating_add(max_bytes).min(slot.range.end()),
+            )
+            .expect("pending range"),
         };
         slot.lease = Some(lease);
         self.generation = generation;
@@ -229,6 +246,28 @@ impl SegmentPlanner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_windows_allow_safe_budget_changes() {
+        let mut p = SegmentPlanner::new(100, 4, 1).unwrap();
+        let mut rounds = 0;
+        while !p.is_complete() {
+            let target = if rounds == 0 { 1 } else { 4 };
+            let mut leases = Vec::new();
+            while let Some(lease) = p.acquire_bounded(target, 7).unwrap() {
+                assert!(lease.range().byte_len() <= 7);
+                leases.push(lease);
+            }
+            assert!(!leases.is_empty());
+            for lease in leases {
+                p.acknowledge_durable(lease, lease.range().end()).unwrap();
+                p.release(lease).unwrap();
+            }
+            rounds += 1;
+            assert!(rounds <= 100);
+        }
+        assert_eq!(p.durable_bytes(), 100);
+    }
 
     #[test]
     fn restored_fragmented_plan_respects_new_worker_budget() {

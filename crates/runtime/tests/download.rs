@@ -2,7 +2,7 @@ use faylink_config::NetworkConfig;
 use faylink_contracts::{Cancellation, SourceRef};
 use faylink_domain::{Priority, ResourceId, TaskId, TaskSpec};
 use faylink_protocol_http::{HttpAdapter, HttpPolicy};
-use faylink_runtime::{DownloadJob, Runtime, TransferMode};
+use faylink_runtime::{BatchScheduler, DownloadJob, RetryPolicy, Runtime, TransferMode};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -76,6 +76,10 @@ fn runtime(workers: u32) -> Runtime {
         ),
         NetworkConfig::new(workers, workers, 1024, Duration::from_secs(1), 1024).unwrap(),
     )
+    .with_retry_policy(RetryPolicy::disabled())
+    .with_adaptive(false)
+    .with_checkpoint_bytes(1024)
+    .unwrap()
 }
 
 fn expected() -> Vec<u8> {
@@ -228,6 +232,7 @@ fn cli_resumes_across_processes_after_disconnect() {
     let state = root.path().join("state");
     let run = || {
         Command::new(env!("CARGO_BIN_EXE_faylink"))
+            .arg("--no-retry")
             .arg("1")
             .arg(format!("{}/interrupt-large", f.base))
             .arg(&output)
@@ -250,6 +255,126 @@ fn cli_resumes_across_processes_after_disconnect() {
         .unwrap()
         .parse()
         .unwrap();
-    assert!(resumed > 0 && resumed < 262_144);
-    assert_eq!(fs::read(output).unwrap(), expected().repeat(32));
+    assert!(resumed > 0 && resumed < 2_097_152);
+    assert_eq!(fs::read(output).unwrap(), expected().repeat(256));
+}
+
+#[tokio::test]
+async fn retries_interruption_and_respects_server_backoff() {
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let mut runtime = runtime(1).with_retry_policy(
+        RetryPolicy::new(3, Duration::from_millis(10), Duration::from_secs(2)).unwrap(),
+    );
+    let job = f.job(root.path(), "/interrupt-once", 1);
+    let report = runtime.download(&job, &Cancellation::default()).await.unwrap();
+    assert_eq!(report.attempts, 2);
+    assert!(report.resumed_bytes > 0);
+    assert_eq!(fs::read(&job.destination).unwrap(), expected());
+    let job = f.job(root.path(), "/retry-after", 2);
+    let start = std::time::Instant::now();
+    let report = runtime.download(&job, &Cancellation::default()).await.unwrap();
+    assert_eq!(report.attempts, 2);
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    let job = f.job(root.path(), "/retry-deferred", 3);
+    assert!(runtime.download(&job, &Cancellation::default()).await.is_err());
+    assert!(!job.destination.exists());
+    let job = f.job(root.path(), "/unavailable", 4);
+    assert!(runtime.download(&job, &Cancellation::default()).await.is_err());
+    assert!(!job.destination.exists());
+}
+
+#[tokio::test]
+async fn cancel_during_backoff_does_not_publish() {
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let job = f.job(root.path(), "/unavailable", 1);
+    let mut runtime = runtime(1).with_retry_policy(
+        RetryPolicy::new(4, Duration::from_secs(2), Duration::from_secs(4)).unwrap(),
+    );
+    let cancel = Cancellation::default();
+    let token = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        token.cancel();
+    });
+    let started = std::time::Instant::now();
+    assert!(matches!(
+        runtime.download(&job, &cancel).await,
+        Err(faylink_runtime::RuntimeError::Transfer(faylink_domain::DownloadError::Cancelled))
+    ));
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(!job.destination.exists());
+}
+
+#[tokio::test]
+async fn adaptive_waves_finish_exact_bytes_within_worker_budget() {
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let job = f.job(root.path(), "/paced", 1);
+    let mut runtime = Runtime::new(
+        Arc::new(HttpAdapter::new(HttpPolicy::default()).unwrap()),
+        NetworkConfig::new(4, 4, 1024, Duration::from_millis(1), 1024).unwrap(),
+    )
+    .with_checkpoint_bytes(4096)
+    .unwrap();
+    let report = runtime.download(&job, &Cancellation::default()).await.unwrap();
+    assert!((2..=4).contains(&report.peak_workers));
+    assert_eq!(fs::read(&job.destination).unwrap(), expected().repeat(16));
+}
+
+#[tokio::test]
+async fn batch_preserves_order_and_isolates_failed_tasks() {
+    let first = Fixture::start();
+    let second = Fixture::start();
+    let root = tempdir().unwrap();
+    let runtime = Runtime::new(
+        Arc::new(HttpAdapter::new(HttpPolicy::default()).unwrap()),
+        NetworkConfig::new(4, 2, 1024, Duration::from_millis(20), 1024).unwrap(),
+    )
+    .with_retry_policy(RetryPolicy::disabled());
+    let mut scheduler = BatchScheduler::new(runtime, 4).unwrap();
+    let jobs = vec![
+        first.job(root.path(), "/paced", 1),
+        first.job(root.path(), "/bad-after-probe", 2),
+        second.job(root.path(), "/file", 3),
+        first.job(root.path(), "/file", 4),
+    ];
+    let paths: Vec<_> = jobs.iter().map(|job| job.destination.clone()).collect();
+    let results = scheduler.download_all(jobs, &Cancellation::default()).await;
+    assert_eq!(results.len(), 4);
+    assert_eq!(results[0].as_ref().unwrap().bytes, 131_072);
+    assert!(results[1].is_err());
+    assert!(!paths[1].exists());
+    for i in [2, 3] {
+        assert_eq!(results[i].as_ref().unwrap().bytes, 8192);
+        assert!(results[i].as_ref().unwrap().peak_workers <= 1);
+        assert_eq!(fs::read(&paths[i]).unwrap(), expected());
+    }
+}
+
+#[test]
+fn cli_batch_runs_two_downloads() {
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let manifest = root.path().join("batch.tsv");
+    let state = root.path().join("state");
+    let first = root.path().join("first.bin");
+    let second = root.path().join("second.bin");
+    fs::write(
+        &manifest,
+        format!(
+            "1\t{}/file\t{}\t{}\n2\t{}/no-range\t{}\t{}\n",
+            f.base, first.display(), state.display(), f.base, second.display(), state.display()
+        ),
+    )
+    .unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_faylink"))
+        .args(["--max-tasks", "2", "--batch"])
+        .arg(manifest)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(fs::read(first).unwrap(), expected());
+    assert_eq!(fs::read(second).unwrap(), expected());
 }

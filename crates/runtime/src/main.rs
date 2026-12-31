@@ -1,12 +1,14 @@
-use faylink_config::NetworkConfig;
+use faylink_config::{NetworkConfig, Settings};
 use faylink_contracts::{Cancellation, SourceRef};
 use faylink_domain::{Priority, ResourceId, TaskId, TaskSpec};
 use faylink_protocol_http::{HttpAdapter, HttpPolicy};
-use faylink_runtime::{DownloadJob, Runtime};
-use std::{env, fs, path::PathBuf, process::ExitCode, sync::Arc};
+use faylink_runtime::{BatchScheduler, DownloadJob, DownloadReport, RetryPolicy, Runtime};
+use std::{env, fs, io::Read, path::PathBuf, process::ExitCode, sync::Arc};
 
 const USAGE: &str =
-    "Usage: faylink <task-id-hex> <url> <destination> <workspace> [expected-sha256]\n\
+    "Usage: faylink [--no-retry] [--fixed-workers] [--config FILE] [--checkpoint-bytes N] <task-id-hex> <url> <destination> <workspace> [expected-sha256]\n\
+     Batch: faylink [options] [--max-tasks N] --batch <TSV-file>\n\
+     TSV: task-id, URL, destination, workspace and optional SHA-256, separated by tabs.\n\
      Reuse the same task ID, URL and workspace to resume a validated ranged download.\n\
      Only use authorized URLs and trusted local directories.";
 
@@ -51,42 +53,147 @@ fn parse_job(args: &[String]) -> Result<DownloadJob, &'static str> {
     })
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    let args: Vec<_> = env::args().skip(1).collect();
+struct Options {
+    config: NetworkConfig,
+    retry: RetryPolicy,
+    adaptive: bool,
+    checkpoint: usize,
+    max_tasks: Option<u32>,
+}
+
+fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
+    let mut result = Options {
+        config: NetworkConfig::default(),
+        retry: RetryPolicy::default(),
+        adaptive: true,
+        checkpoint: 256 * 1024,
+        max_tasks: None,
+    };
+    loop {
+        match args.first().map(String::as_str) {
+            Some("--no-retry") => {
+                result.retry = RetryPolicy::disabled();
+                args.remove(0);
+            }
+            Some("--fixed-workers") => {
+                result.adaptive = false;
+                args.remove(0);
+            }
+            Some("--config" | "--checkpoint-bytes" | "--max-tasks") => {
+                let key = args.remove(0);
+                if args.is_empty() {
+                    return Err("Missing option value");
+                }
+                let value = args.remove(0);
+                match key.as_str() {
+                    "--config" => {
+                        result.config = Settings::load(&PathBuf::from(value))
+                            .map_err(|_| "Invalid configuration file")?
+                            .network();
+                    }
+                    "--checkpoint-bytes" => {
+                        result.checkpoint = value.parse().map_err(|_| "Invalid checkpoint size")?;
+                    }
+                    _ => {
+                        result.max_tasks = Some(value.parse().map_err(|_| "Invalid task limit")?);
+                    }
+                }
+            }
+            _ => break,
+        }
+    }
+    Ok(result)
+}
+
+fn batch(path: &str) -> Result<Vec<DownloadJob>, &'static str> {
+    let mut contents = String::new();
+    fs::File::open(path)
+        .map_err(|_| "Cannot open batch file")?
+        .take(1024 * 1024 + 1)
+        .read_to_string(&mut contents)
+        .map_err(|_| "Invalid batch file")?;
+    if contents.len() > 1024 * 1024 {
+        return Err("Batch file too large");
+    }
+    let mut jobs = Vec::new();
+    for line in contents.lines().filter(|line| !line.trim().is_empty()) {
+        if jobs.len() >= 1024 {
+            return Err("Too many batch tasks");
+        }
+        let fields: Vec<_> = line.split('\t').map(str::to_owned).collect();
+        jobs.push(parse_job(&fields)?);
+    }
+    if jobs.is_empty() {
+        return Err("Empty batch");
+    }
+    Ok(jobs)
+}
+
+fn print_report(report: DownloadReport) {
+    print!(
+        "Completed: {:?}, {} bytes, {} resumed, SHA-256 ",
+        report.mode, report.bytes, report.resumed_bytes
+    );
+    for byte in report.sha256 {
+        print!("{byte:02x}");
+    }
+    println!(", attempts {}, peak workers {}", report.attempts, report.peak_workers);
+}
+
+async fn run() -> Result<(), &'static str> {
+    let mut args: Vec<_> = env::args().skip(1).collect();
     if args.len() == 1 && matches!(args[0].as_str(), "--help" | "-h") {
         println!("{USAGE}");
-        return ExitCode::SUCCESS;
+        return Ok(());
     }
-    let job = match parse_job(&args) {
-        Ok(job) => job,
+    let options = options(&mut args)?;
+    let adapter = HttpAdapter::new(HttpPolicy::default()).map_err(|_| "HTTP initialization failed")?;
+    let mut runtime = Runtime::new(Arc::new(adapter), options.config)
+        .with_retry_policy(options.retry)
+        .with_adaptive(options.adaptive)
+        .with_checkpoint_bytes(options.checkpoint)
+        .ok_or("Invalid checkpoint size (1024 to 1048576)")?;
+    let cancel = Cancellation::default();
+    if args.first().is_some_and(|arg| arg == "--batch") {
+        if args.len() != 2 {
+            return Err(USAGE);
+        }
+        let jobs = batch(&args[1])?;
+        let limit = options.max_tasks.unwrap_or(4.min(options.config.global_workers()));
+        let mut scheduler = BatchScheduler::new(runtime, limit).ok_or("Invalid task limit")?;
+        let mut failed = false;
+        for (index, result) in scheduler.download_all(jobs, &cancel).await.into_iter().enumerate() {
+            print!("Task {}: ", index + 1);
+            match result {
+                Ok(report) => print_report(report),
+                Err(error) => {
+                    eprintln!("Download failed: {error:?}");
+                    failed = true;
+                }
+            }
+        }
+        if failed {
+            return Err("Some batch downloads failed");
+        }
+    } else {
+        let job = parse_job(&args)?;
+        match runtime.download(&job, &cancel).await {
+            Ok(report) => print_report(report),
+            Err(error) => {
+                eprintln!("Download failed: {error:?}");
+                return Err("Download failed");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let adapter = match HttpAdapter::new(HttpPolicy::default()) {
-        Ok(adapter) => adapter,
-        Err(error) => {
-            eprintln!("HTTP initialization failed: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut runtime = Runtime::new(Arc::new(adapter), NetworkConfig::default());
-    match runtime.download(&job, &Cancellation::default()).await {
-        Ok(report) => {
-            print!(
-                "Completed: {:?}, {} bytes, {} resumed, SHA-256 ",
-                report.mode, report.bytes, report.resumed_bytes
-            );
-            for byte in report.sha256 {
-                print!("{byte:02x}");
-            }
-            println!();
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("Download failed: {error:?}");
             ExitCode::FAILURE
         }
     }

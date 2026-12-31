@@ -14,6 +14,8 @@ pub enum DownloadError {
     RevisionExhausted,
     InvalidId,
     TransientNetwork,
+    RetryAfter(std::time::Duration),
+    RetryDeferred,
     SourceChanged,
     AuthenticationRequired,
     SourceUnavailable,

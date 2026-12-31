@@ -25,3 +25,7 @@
 - Compose protocol, planner, coordinator and storage; restore durable ranges and stream fresh sequential fallback safely.
 - Add development CLI with optional digest and no-clobber publication.
 - Add real HTTP interruption/restart, exact-byte, negative and CLI tests. Runtime commit 84b1204 passed 59 Rust tests on Linux, 58 on Windows and 8 Python tests on both, plus formatting and Clippy; macOS runtime CI pending. Storage CI passed all three platforms.
+
+## Unreleased — network runtime candidate
+- Bounded retry and Retry-After handling, batch scheduler with shared worker caps, adaptive bounded waves, checkpoint batching and batch CLI.
+- Add retry/policy/planner/batch tests and reproducible synthetic benchmarks. Hosted validation pending.

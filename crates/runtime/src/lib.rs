@@ -1,8 +1,13 @@
 //! Single-task local composition; transports, planning and persistence stay separate.
 //! No server-facing API. Source and paths must be authorized by the local caller.
+mod policy;
 mod ranged;
+mod scheduler;
 mod sequential;
 
+pub use policy::RetryPolicy;
+pub use scheduler::BatchScheduler;
+use policy::{wait_retry, AdaptiveController};
 use faylink_config::NetworkConfig;
 use faylink_contracts::{Cancellation, ProtocolAdapter, SourceRef};
 use faylink_domain::{DownloadError, TaskSpec};
@@ -52,6 +57,8 @@ pub struct DownloadReport {
     pub bytes: u64,
     pub resumed_bytes: u64,
     pub sha256: [u8; 32],
+    pub attempts: u32,
+    pub peak_workers: u32,
 }
 
 pub struct DownloadJob {
@@ -61,15 +68,44 @@ pub struct DownloadJob {
     pub destination: PathBuf,
 }
 
-/// One task per runtime instance. No global scheduler across instances yet.
+/// One task per runtime instance; use BatchScheduler for shared limits.
+#[derive(Clone)]
 pub struct Runtime {
     adapter: Arc<dyn ProtocolAdapter>,
     config: NetworkConfig,
+    retry: RetryPolicy,
+    adaptive: bool,
+    checkpoint_bytes: usize,
 }
 
 impl Runtime {
     pub fn new(adapter: Arc<dyn ProtocolAdapter>, config: NetworkConfig) -> Self {
-        Self { adapter, config }
+        Self {
+            adapter,
+            config,
+            retry: RetryPolicy::default(),
+            adaptive: true,
+            checkpoint_bytes: 256 * 1024,
+        }
+    }
+
+    pub fn with_retry_policy(mut self, retry: RetryPolicy) -> Self {
+        self.retry = retry;
+        self
+    }
+
+    pub fn with_adaptive(mut self, enabled: bool) -> Self {
+        self.adaptive = enabled;
+        self
+    }
+
+    /// Data is synced and checkpointed per batch, not per network read.
+    pub fn with_checkpoint_bytes(mut self, bytes: usize) -> Option<Self> {
+        if !(1024..=1024 * 1024).contains(&bytes) {
+            return None;
+        }
+        self.checkpoint_bytes = bytes;
+        Some(self)
     }
 
     pub async fn download(
@@ -81,9 +117,47 @@ impl Runtime {
         let root = job.workspace.clone();
         let destination = job.destination.clone();
         blocking(move || validate_destination(&root, &destination)).await?;
+        let mut controller = AdaptiveController::new(self.config, self.adaptive);
+        let mut identity = None;
+        let mut attempt = 1;
+        loop {
+            let result = self.download_attempt(job, cancel, &mut identity, &mut controller).await;
+            match result {
+                Ok(mut report) => {
+                    report.attempts = attempt;
+                    report.peak_workers = report.peak_workers.max(controller.peak_workers);
+                    return Ok(report);
+                }
+                Err(error) => {
+                    cancel.check()?;
+                    let Some(delay) = self.retry.delay(attempt, &error) else {
+                        return Err(error);
+                    };
+                    controller.on_failure();
+                    wait_retry(delay, cancel).await?;
+                    attempt += 1;
+                }
+            }
+        }
+    }
+
+    async fn download_attempt(
+        &self,
+        job: &DownloadJob,
+        cancel: &Cancellation,
+        identity: &mut Option<String>,
+        controller: &mut AdaptiveController,
+    ) -> Result<DownloadReport, RuntimeError> {
         let meta = self.adapter.probe(&job.source, cancel).await?;
+        if let Some(previous) = identity.as_deref() {
+            if meta.strong_validator.as_deref() != Some(previous) {
+                return Err(DownloadError::SourceChanged.into());
+            }
+        } else {
+            *identity = meta.strong_validator.clone();
+        }
         if meta.range_supported && meta.byte_len.is_some() && meta.strong_validator.is_some() {
-            let result = ranged::download(self, job, &meta, cancel).await;
+            let result = ranged::download(self, job, &meta, cancel, controller).await;
             if !matches!(
                 &result,
                 Err(RuntimeError::Transfer(DownloadError::RangeUnsupported))

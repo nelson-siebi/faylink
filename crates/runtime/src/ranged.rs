@@ -1,4 +1,4 @@
-use crate::{blocking, DownloadJob, DownloadReport, Runtime, RuntimeError, TransferMode};
+use crate::{blocking, policy::{prefer_error, AdaptiveController}, DownloadJob, DownloadReport, Runtime, RuntimeError, TransferMode};
 use faylink_contracts::{Cancellation, SourceMetadata, TransferRequest};
 use faylink_domain::{DownloadError, SegmentRange, TaskState};
 use faylink_engine::{TaskLease, TransferSession};
@@ -11,6 +11,7 @@ pub(super) async fn download(
     job: &DownloadJob,
     meta: &SourceMetadata,
     cancel: &Cancellation,
+    controller: &mut AdaptiveController,
 ) -> Result<DownloadReport, RuntimeError> {
     let total = meta.byte_len.ok_or(DownloadError::InvalidResponse)?;
     let validator = meta
@@ -42,17 +43,22 @@ pub(super) async fn download(
         storage: Arc::clone(&storage),
         epoch,
         buffer_bytes: runtime.config.buffer_bytes() as usize,
+        checkpoint_bytes: runtime.checkpoint_bytes,
         // Serialize read-modify-commit of the shared range set; file I/O runs
         // in the blocking pool, not on asynchronous networking threads.
         checkpoint_gate: Mutex::new(()),
         cancel: cancel.clone(),
         stop: Cancellation::default(),
     });
-    let worker_budget = runtime.config.origin_workers();
+    let wave_bytes = if runtime.adaptive {
+        runtime.config.min_segment_bytes().saturating_mul(4).clamp(4096, 8 * 1024 * 1024)
+    } else {
+        u64::MAX
+    };
     loop {
         cancel.check()?;
         let mut leases = Vec::new();
-        while let Some(lease) = session.acquire(worker_budget)? {
+        while let Some(lease) = session.acquire_bounded(controller.target(), wave_bytes)? {
             leases.push(lease);
         }
         if leases.is_empty() {
@@ -69,6 +75,10 @@ pub(super) async fn download(
             Ok(())
         })
         .await?;
+        let wave_workers = leases.len() as u32;
+        let wave_size = leases.iter().map(|lease| lease.lease().range().byte_len()).sum();
+        controller.started(wave_workers);
+        let started = std::time::Instant::now();
         let mut workers = JoinSet::new();
         for lease in leases {
             let context = Arc::clone(&context);
@@ -91,16 +101,7 @@ pub(super) async fn download(
                 context.stop.cancel();
                 // Do not let sibling cancellation obscure the root failure.
                 // A source/integrity failure also takes priority over fallback.
-                let replace = error.as_ref().is_none_or(|old| {
-                    matches!(old, RuntimeError::Transfer(DownloadError::Cancelled))
-                        || (matches!(old, RuntimeError::Transfer(DownloadError::RangeUnsupported))
-                            && !matches!(
-                                &err,
-                                RuntimeError::Transfer(
-                                    DownloadError::Cancelled | DownloadError::RangeUnsupported
-                                )
-                            ))
-                });
+                let replace = error.as_ref().is_none_or(|old| prefer_error(old, &err));
                 if replace {
                     error = Some(err);
                 }
@@ -110,6 +111,7 @@ pub(super) async fn download(
         if let Some(err) = error {
             return Err(err);
         }
+        controller.observe(wave_size, started.elapsed(), wave_workers);
     }
     session.begin_verification()?;
     cancel.check()?;
@@ -131,6 +133,8 @@ pub(super) async fn download(
         bytes: total,
         resumed_bytes,
         sha256,
+        attempts: 1,
+        peak_workers: controller.peak_workers,
     })
 }
 
@@ -147,6 +151,7 @@ struct WorkerContext {
     storage: Arc<StorageSession>,
     epoch: u64,
     buffer_bytes: usize,
+    checkpoint_bytes: usize,
     checkpoint_gate: Mutex<()>,
     cancel: Cancellation,
     stop: Cancellation,
@@ -177,13 +182,14 @@ impl WorkerContext {
         let mut cursor = range.start();
         while cursor < range.end() {
             self.check()?;
-            let limit = (range.end() - cursor).min(self.buffer_bytes as u64) as usize;
+            let limit = (range.end() - cursor).min(self.checkpoint_bytes as u64) as usize;
             let mut buffer = vec![0; limit];
             let mut filled = 0;
             while filled < limit {
                 self.check()?;
-                let count = stream.read(&mut buffer[filled..], &self.cancel).await?;
-                if count == 0 || count > limit - filled {
+                let read_end = limit.min(filled + self.buffer_bytes);
+                let count = stream.read(&mut buffer[filled..read_end], &self.cancel).await?;
+                if count == 0 || count > read_end - filled {
                     return Err(DownloadError::InvalidResponse.into());
                 }
                 filled += count;

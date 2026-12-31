@@ -169,13 +169,21 @@ impl TransferSession {
     }
 
     pub fn acquire(&mut self, budget: u32) -> Result<Option<TaskLease>, EngineError> {
+        self.acquire_bounded(budget, u64::MAX)
+    }
+
+    pub fn acquire_bounded(
+        &mut self,
+        budget: u32,
+        max_bytes: u64,
+    ) -> Result<Option<TaskLease>, EngineError> {
         self.require(TaskState::Downloading)?;
         let task = self.task.id();
         Ok(self
             .plan
             .as_mut()
             .ok_or(EngineError::WrongState)?
-            .acquire(budget)?
+            .acquire_bounded(budget, max_bytes)?
             .map(|lease| TaskLease { task, lease }))
     }
 

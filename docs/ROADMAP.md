@@ -16,3 +16,5 @@ v0.2 increments: strict HTTP adapter and separate durable storage implemented. H
 | v1.0 | Stable release | Signed distribution, docs, upgrade/recovery tests, license and brand resolved |
 
 Benchmark against IDM, aria2, FDM and native browsers under identical controlled conditions. Report throughput, CPU, memory, latency, recovery and integrity; publish methodology and raw results. No superiority claims until measured.
+
+Network-runtime candidate: bounded retry, batch worker reservation, adaptive wave controller, checkpoint batching and synthetic benchmark harness implemented; hosted validation pending. v0.3 is not complete: actual WAN throughput, latency, resource and stability evidence remains required.

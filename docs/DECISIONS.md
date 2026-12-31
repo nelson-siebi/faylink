@@ -30,3 +30,6 @@ See [ADR-004](adr/004-storage.md): bundled SQLite and per-task OS file locking, 
 
 ## v0.2 local runtime
 See [ADR-005](adr/005-local-runtime.md): single-task composition with bounded per-origin worker waves, checkpoint-first durable progress, validated recovery and fresh sequential fallback. Keep scheduler and adaptive controller as separate future increments.
+
+## Network policy and scheduler
+See [ADR-006](adr/006-retry-scheduler-adaptive.md): bounded retries, conservative batch reservations, adaptive bounded lease waves and checkpoint batching. Decisions are deterministic, configurable and independent of AI.

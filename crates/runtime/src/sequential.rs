@@ -89,6 +89,8 @@ pub(super) async fn download(
         bytes: total,
         resumed_bytes: 0,
         sha256,
+        attempts: 1,
+        peak_workers: 1,
     })
 }
 

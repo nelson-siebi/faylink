@@ -20,3 +20,6 @@ fragmented restore with reduced worker budget and invalid checkpoints. The fixtu
 disconnect is independently validated locally with Python; The first candidate passed 58 registered Rust tests and Clippy on Linux, but failed formatting. Corrected commit 84b1204: CI 53020373182 passed format, Clippy, 59 registered Rust tests on Linux and 58 on Windows (Unix-only symlink test excluded) and all 8 Python fixture tests on both. macOS runtime job queued at publication. The storage-only CI 53019239855 passed on all three platforms.
 CI runs format, lint, test and Python checks independently after setup, so a failed
 format check does not hide compile/test results; any failed check still fails the job.
+
+## Network runtime candidate
+Add bounded retry/backoff, Retry-After delay, cancellation during backoff, adaptive policy and lease-window unit tests, real HTTP adaptive and batch exact-byte tests and batch CLI. CI builds a release binary and runs the synthetic verified loopback benchmark on Linux; aria2 optional, IDM not available by default. No speed claims based on one loopback run.

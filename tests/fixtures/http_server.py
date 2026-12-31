@@ -35,14 +35,31 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown", "/interrupt-once", "/interrupt-large"}:
+        if path in {"/retry-once", "/retry-deferred", "/unavailable", "/retry-after"}:
+            with self.server.interrupt_lock:
+                first = path not in self.server.interrupted
+                self.server.interrupted.add(path)
+            if first or path in {"/retry-deferred", "/unavailable"}:
+                self.send_response(429 if path != "/unavailable" else 503)
+                if path == "/retry-deferred":
+                    self.send_header("Retry-After", "3600")
+                elif path == "/retry-after":
+                    self.send_header("Retry-After", "1")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown", "/interrupt-once", "/interrupt-large", "/retry-once", "/retry-deferred", "/unavailable", "/retry-after", "/bench", "/paced"}:
             self.send_error(404)
             return
         requested = self.headers.get("Range")
         changed = path == "/changed" or (path == "/change-after-probe" and requested != "bytes=0-0")
         data = b"" if path == "/empty" else DATA[::-1] if changed else DATA
         if path == "/interrupt-large":
-            data = DATA * 32
+            data = DATA * 256
+        if path == "/bench":
+            data = DATA * 1024
+        if path == "/paced":
+            data = DATA * 16
         etag = '"fixture-v2"' if changed else 'W/"fixture-v1"' if path == "/weak" else ETAG
         ignore = path in {"/no-range", "/unknown"} or (path == "/ignore-after-probe" and requested != "bytes=0-0")
         validator = self.headers.get("If-Range")
@@ -84,7 +101,16 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         self.end_headers()
         if send_body:
-            self.wfile.write(body[:len(body)//2] if path == "/truncate" or interrupt else body)
+            try:
+                if path == "/paced" and len(body) > 1:
+                    for offset in range(0, len(body), 1024):
+                        self.wfile.write(body[offset:offset+1024])
+                        self.wfile.flush()
+                        time.sleep(0.002)
+                else:
+                    self.wfile.write(body[:len(body)//2] if path == "/truncate" or interrupt else body)
+            except (BrokenPipeError, ConnectionResetError):
+                return
             if interrupt:
                 # Let the client receive a real partial body before closing.
                 self.wfile.flush()

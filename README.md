@@ -55,3 +55,31 @@ URLs passed on a command line may be visible to process listings/shell history.
 Sources without a strong ranged representation download from offset zero, as one fresh
 stream; interruption of a sequential transfer requires restart. See [ADR-005](docs/adr/005-local-runtime.md).
 Run `cargo test -p faylink-runtime --locked` for the HTTP-to-disk fixture tests.
+
+## Network policy and batch CLI (candidate)
+
+Default: bounded automatic reconnect, adaptive connections, 256 KiB durable
+checkpoint batches. Use `--no-retry`, `--fixed-workers`, `--checkpoint-bytes N`,
+or `--config path/to/network.toml` before positional arguments to tune it.
+
+For multiple downloads, create a UTF-8 TSV file (one task per line: hexadecimal
+task ID, URL, destination, workspace, optional SHA-256, tab separated), then run:
+
+```sh
+cargo run -p faylink-runtime --locked --bin faylink -- --max-tasks 4 --batch tasks.tsv
+```
+
+The scheduler reserves workers under global and per-origin limits; use a single
+batch scheduler for these guarantees. Retry partial ranges only with matching
+source identity; unvalidated sequential bodies restart from zero.
+
+Reproducible loopback benchmark:
+
+```sh
+cargo build --release --locked -p faylink-runtime --bin faylink
+python benchmarks/run.py --faylink target/release/faylink --repeats 3
+```
+
+On Windows use target/release/faylink.exe. The script detects aria2 if installed
+and optionally accepts an external foreground client command; IDM is not installed
+or measured by default. See [ADR-006](docs/adr/006-retry-scheduler-adaptive.md).
