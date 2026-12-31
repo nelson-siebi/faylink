@@ -35,12 +35,14 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown", "/interrupt-once"}:
+        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown", "/interrupt-once", "/interrupt-large"}:
             self.send_error(404)
             return
         requested = self.headers.get("Range")
         changed = path == "/changed" or (path == "/change-after-probe" and requested != "bytes=0-0")
         data = b"" if path == "/empty" else DATA[::-1] if changed else DATA
+        if path == "/interrupt-large":
+            data = DATA * 32
         etag = '"fixture-v2"' if changed else 'W/"fixture-v1"' if path == "/weak" else ETAG
         ignore = path in {"/no-range", "/unknown"} or (path == "/ignore-after-probe" and requested != "bytes=0-0")
         validator = self.headers.get("If-Range")
@@ -74,10 +76,10 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 start += 1
             self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
         interrupt = False
-        if path == "/interrupt-once" and requested != "bytes=0-0":
+        if path in {"/interrupt-once", "/interrupt-large"} and requested != "bytes=0-0":
             with self.server.interrupt_lock:
-                interrupt = not self.server.interrupted
-                self.server.interrupted = True
+                interrupt = path not in self.server.interrupted
+                self.server.interrupted.add(path)
         if path in {"/truncate", "/unknown"} or interrupt:
             self.send_header("Connection", "close")
         self.end_headers()
@@ -100,7 +102,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
 def build_server(port=0):
     server = ThreadingHTTPServer(("127.0.0.1", port), FixtureHandler)
-    server.interrupted = False
+    server.interrupted = set()
     server.interrupt_lock = threading.Lock()
     return server
 

@@ -93,15 +93,13 @@ pub(super) async fn download(
                 // A source/integrity failure also takes priority over fallback.
                 let replace = error.as_ref().is_none_or(|old| {
                     matches!(old, RuntimeError::Transfer(DownloadError::Cancelled))
-                        || (matches!(
-                            old,
-                            RuntimeError::Transfer(DownloadError::RangeUnsupported)
-                        ) && !matches!(
-                            &err,
-                            RuntimeError::Transfer(
-                                DownloadError::Cancelled | DownloadError::RangeUnsupported
-                            )
-                        ))
+                        || (matches!(old, RuntimeError::Transfer(DownloadError::RangeUnsupported))
+                            && !matches!(
+                                &err,
+                                RuntimeError::Transfer(
+                                    DownloadError::Cancelled | DownloadError::RangeUnsupported
+                                )
+                            ))
                 });
                 if replace {
                     error = Some(err);
@@ -210,13 +208,19 @@ impl WorkerContext {
         .await
     }
 
-    fn persist(&self, generation: u64, range: SegmentRange, bytes: &[u8]) -> Result<(), RuntimeError> {
+    fn persist(
+        &self,
+        generation: u64,
+        range: SegmentRange,
+        bytes: &[u8],
+    ) -> Result<(), RuntimeError> {
         let _guard = self
             .checkpoint_gate
             .lock()
             .map_err(|_| RuntimeError::Worker)?;
         self.check()?;
-        self.storage.write_at(self.epoch, generation, range, bytes)?;
+        self.storage
+            .write_at(self.epoch, generation, range, bytes)?;
         let mut cp = self.storage.checkpoint()?;
         cp.generation = self.epoch;
         cp.revision = next_revision(cp.revision)?;

@@ -242,7 +242,8 @@ mod tests {
         while let Some(lease) = plan.acquire(8).unwrap() {
             assert!(durable.iter().all(|r| !r.overlaps(lease.range())));
             assert!(plan.acquire(8).unwrap().is_none());
-            plan.acknowledge_durable(lease, lease.range().end()).unwrap();
+            plan.acknowledge_durable(lease, lease.range().end())
+                .unwrap();
             plan.release(lease).unwrap();
         }
         assert!(plan.is_complete());

@@ -60,6 +60,18 @@ class FixtureTests(unittest.TestCase):
         with self.assertRaises(http.client.IncompleteRead):
             r.read()
 
+    def test_disconnect_once_then_resume(self):
+        r = self.request("/interrupt-once", headers={"Range": "bytes=0-0"})
+        self.assertEqual(r.read(), DATA[:1])
+        r = self.request("/interrupt-once", headers={"Range": f"bytes=0-{len(DATA)-1}"})
+        with self.assertRaises(http.client.IncompleteRead) as interrupted:
+            r.read()
+        prefix = interrupted.exception.partial
+        self.assertEqual(prefix, DATA[:len(DATA)//2])
+        r = self.request("/interrupt-once", headers={"Range": f"bytes={len(prefix)}-{len(DATA)-1}"})
+        self.assertEqual(r.status, 206)
+        self.assertEqual(prefix + r.read(), DATA)
+
     def test_incorrect_range_metadata(self):
         r = self.request("/bad-range", headers={"Range": "bytes=4-15"})
         self.assertEqual(r.status, 206)

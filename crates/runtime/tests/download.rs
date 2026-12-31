@@ -110,6 +110,12 @@ async fn disconnected_http_transfer_recovers_committed_prefix() {
         .await
         .is_err());
     assert!(!job.destination.exists());
+    // A different URL with the same ETag is not the same scoped source.
+    let other = f.job(root.path(), "/file", 1);
+    assert!(runtime(1)
+        .download(&other, &Cancellation::default())
+        .await
+        .is_err());
     // New runtime and new OS file session; only persisted ranges survive.
     let report = runtime(4)
         .download(&job, &Cancellation::default())
@@ -157,7 +163,10 @@ async fn rejects_representation_change_and_bad_range() {
     let f = Fixture::start();
     let root = tempdir().unwrap();
     let mut runtime = runtime(4);
-    for (i, path) in ["/change-after-probe", "/bad-after-probe"].iter().enumerate() {
+    for (i, path) in ["/change-after-probe", "/bad-after-probe"]
+        .iter()
+        .enumerate()
+    {
         let job = f.job(root.path(), path, i as u128 + 1);
         assert!(runtime
             .download(&job, &Cancellation::default())
@@ -209,4 +218,38 @@ fn cli_runs_real_download() {
         .unwrap();
     assert!(status.success());
     assert_eq!(fs::read(output).unwrap(), expected());
+}
+
+#[test]
+fn cli_resumes_across_processes_after_disconnect() {
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let output = root.path().join("cli.bin");
+    let state = root.path().join("state");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_faylink"))
+            .arg("1")
+            .arg(format!("{}/interrupt-large", f.base))
+            .arg(&output)
+            .arg(&state)
+            .output()
+            .unwrap()
+    };
+    let first = run();
+    assert!(!first.status.success());
+    assert!(!output.exists());
+    let second = run();
+    assert!(second.status.success());
+    let stdout = String::from_utf8(second.stdout).unwrap();
+    let resumed: u64 = stdout
+        .split(", ")
+        .nth(2)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(resumed > 0 && resumed < 262_144);
+    assert_eq!(fs::read(output).unwrap(), expected().repeat(32));
 }

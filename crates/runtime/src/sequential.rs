@@ -4,7 +4,7 @@ use faylink_contracts::{Cancellation, SourceMetadata, TransferRequest};
 use faylink_domain::DownloadError;
 use faylink_storage::StorageError;
 use sha2::{Digest, Sha256};
-use std::{fs, io::Write, path::Path};
+use std::{io::Write, path::Path};
 use tempfile::NamedTempFile;
 
 fn io_error(error: std::io::Error) -> RuntimeError {
@@ -95,7 +95,7 @@ pub(super) async fn download(
 fn sync_parent(path: &Path) -> Result<(), RuntimeError> {
     #[cfg(unix)]
     {
-        fs::File::open(path.parent().ok_or(DownloadError::Permission)?)
+        std::fs::File::open(path.parent().ok_or(DownloadError::Permission)?)
             .map_err(io_error)?
             .sync_all()
             .map_err(io_error)?;

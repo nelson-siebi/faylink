@@ -23,7 +23,7 @@
 - Fresh sequential fallback supports no-range, weak or absent validators, unknown length and empty files. Ignored ranges permit a fresh sequential request only after same-representation verification; no mixing of partial bytes.
 - Development CLI accepts task ID, URL, destination, workspace and optional expected SHA-256. No overwrite; output parent must be outside workspace.
 - Added real loopback HTTP-to-disk tests (parallel exact bytes, interrupted HTTP connection and resume, sequential modes, invalid ranges, source changes, cancellation, hash and no-overwrite, CLI) and planner restore tests.
-- Local environment no longer contains Rust/Cargo. Existing Python fixture suite passed; new disconnect behavior independently verified with Python HTTP client. Rust runtime CI is required before calling this increment validated.
+- Local environment no longer contains Rust/Cargo. Existing Python fixture suite passed; new disconnect behavior independently verified with Python HTTP client. First runtime candidate CI 53020168677: Linux Clippy and all 58 registered Rust tests passed; the formatting check identified five mechanical diffs. A second candidate includes those corrections, a Windows-only import fix, an added cross-process CLI resume scenario and eight Python fixture tests. Fresh CI is required for this exact revision.
 
 ## Next steps
 1. Verify runtime CI and fix failures; add disk-full, interrupted initialization and finalization recovery tests.
