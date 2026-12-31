@@ -16,23 +16,23 @@
 - Previous local Linux storage test run passed 11 registered tests (including one subprocess helper). Python fixture tests rerun: 7 passed. Fresh Rust workspace validation after portability edits is pending hosted CI because the resumed local environment no longer contains Cargo.
 - HTTP CI run 52977245576: Linux and Windows successful, macOS cancelled (overall failure). Second v0.1 CI run 52976068313 had the same outcome. Do not treat either as full cross-platform validation.
 
-## 2026-12-31 — v0.2 local runtime candidate
-- Storage CI run 53019239855: Linux and Windows successful; macOS still running at last check.
+## 2026-12-31 — v0.2 local runtime increment
+- Storage CI run 53019239855: Linux, Windows and macOS successful.
 - Eighth crate: runtime, joining protocol, pure coordinator, planner, and storage with bounded concurrent range workers and blocking I/O dispatch.
 - Ranged sessions restore durable coverage and bind planner generations to the current storage epoch. Each checked buffer is synced and committed before acknowledgment. Sibling workers join on failure; final bytes are not committed until EOF is validated.
 - Fresh sequential fallback supports no-range, weak or absent validators, unknown length and empty files. Ignored ranges permit a fresh sequential request only after same-representation verification; no mixing of partial bytes.
 - Development CLI accepts task ID, URL, destination, workspace and optional expected SHA-256. No overwrite; output parent must be outside workspace.
 - Added real loopback HTTP-to-disk tests (parallel exact bytes, interrupted HTTP connection and resume, sequential modes, invalid ranges, source changes, cancellation, hash and no-overwrite, CLI) and planner restore tests.
-- Local environment no longer contains Rust/Cargo. Existing Python fixture suite passed; new disconnect behavior independently verified with Python HTTP client. First runtime candidate CI 53020168677: Linux Clippy and all 58 registered Rust tests passed; the formatting check identified five mechanical diffs. A second candidate includes those corrections, a Windows-only import fix, an added cross-process CLI resume scenario and eight Python fixture tests. Fresh CI is required for this exact revision.
+- Local environment no longer contains Rust/Cargo. Existing Python fixture suite passed; new disconnect behavior independently verified with Python HTTP client. First runtime candidate CI 53020168677: Linux Clippy and all 58 registered Rust tests passed; the formatting check identified five mechanical diffs. A second candidate includes those corrections, a Windows-only import fix, an added cross-process CLI resume scenario and eight Python fixture tests. Second runtime candidate commit `84b1204c9203006b1398f94f686681d09a8a1367`, CI run 53020373182: Linux passed all 59 registered Rust tests (one child-process harness), Windows passed 58 (Unix symlink test excluded), both passed format, Clippy and all 8 Python tests. The cross-process CLI resume scenario passed on both. macOS runtime job was queued at publication; verify current run.
 
 ## Next steps
-1. Verify runtime CI and fix failures; add disk-full, interrupted initialization and finalization recovery tests.
+1. Verify the pending macOS runtime CI and fix any failures; add disk-full, interrupted initialization and finalization recovery tests.
 2. Extend the single-task runtime with global scheduling, progress events, bounded retries/backoff and configurable limits.
 3. Add retry/backoff with Retry-After, explicit cancellation/failure transitions, redirect and source-refresh policy, HTTPS/HTTP2 integration testing, dependency audit/MSRV.
 4. Only mark v0.2 completed when actual disk downloads, fallback, integrity and durable recovery are validated.
 
 ## Known limits
-First composed disk-writing engine and development CLI are implemented; hosted validation pending. No global scheduler, network controller, production CLI/API or UI. HTTP adapter supports only explicitly authorized local use; do not expose it as a remote gateway without SSRF protections. TLS configured but not integration-tested. Redirects, proxies and credential forwarding disabled/unsupported. Cancellation remains cooperative. Planner lease IDs are task-session scoped; storage adds persisted epochs and an exclusive OS lock. Integration must bind both correctly. The planner only redistributes stopped/unleased tails. Durable progress acknowledgments still require external persistence. No benchmarks or security audit.
+First composed disk-writing engine and development CLI are validated on Linux and Windows; macOS runtime validation pending. No global scheduler, network controller, production CLI/API or UI. HTTP adapter supports only explicitly authorized local use; do not expose it as a remote gateway without SSRF protections. TLS configured but not integration-tested. Redirects, proxies and credential forwarding disabled/unsupported. Cancellation remains cooperative. Planner lease IDs are task-session scoped; storage adds persisted epochs and an exclusive OS lock. Integration must bind both correctly. The planner only redistributes stopped/unleased tails. Durable progress acknowledgments still require external persistence. No benchmarks or security audit.
 
 Storage limits: known-size strong-validator transfers only; blocking serialized I/O, trusted local paths only, no automatic repair of interrupted initial creation, no DB-to-final-file atomic transaction, no physical power-loss tests, and directory syncing is Unix-only. Publication requires extra disk space.
 

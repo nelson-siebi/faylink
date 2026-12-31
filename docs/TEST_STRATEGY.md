@@ -11,12 +11,12 @@ Run the commands in README. The fixture can be launched manually with `python te
 ## v0.2 storage
 11 registered storage tests passed in the prior local Linux environment (one subprocess helper), covering concurrent exact writes, stale/overlapping ranges, checkpoint coverage, lock/source checks, empty files, digest mismatch, symlink rejection, and abrupt child-process exit/restart. This is not a physical power-cut test. Fresh CI is required after portability changes. Next: disk-full, interrupted initialization, publication crash window, and real HTTP-to-disk recovery across processes.
 
-## v0.2 runtime candidate
+## v0.2 runtime increment
 Run `cargo test -p faylink-runtime --locked`. Seven integration tests exercise real local
 HTTP-to-disk transfers, a deliberately disconnected ranged transfer followed by a new
 runtime/session, no-range/unknown/weak/empty/ignored-range fallback, invalid responses,
 digest mismatch, cancellation, no overwrite the actual CLI and a resume across two CLI processes after a larger disconnected body. Two planner tests cover
 fragmented restore with reduced worker budget and invalid checkpoints. The fixture
-disconnect is independently validated locally with Python; The first candidate passed 58 registered Rust tests and Clippy on Linux, but failed formatting. Fresh CI is required after formatting, portability and additional test changes.
+disconnect is independently validated locally with Python; The first candidate passed 58 registered Rust tests and Clippy on Linux, but failed formatting. Corrected commit 84b1204: CI 53020373182 passed format, Clippy, 59 registered Rust tests on Linux and 58 on Windows (Unix-only symlink test excluded) and all 8 Python fixture tests on both. macOS runtime job queued at publication. The storage-only CI 53019239855 passed on all three platforms.
 CI runs format, lint, test and Python checks independently after setup, so a failed
 format check does not hide compile/test results; any failed check still fails the job.

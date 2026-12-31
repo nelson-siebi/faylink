@@ -1,6 +1,6 @@
 # ADR-005 — Local download runtime
 
-Status: implementation candidate, integrated CI pending.
+Status: accepted v0.2 development increment; integrated CI passed Linux/Windows, pending macOS.
 
 ## Composition
 
@@ -28,4 +28,4 @@ Loopback fixture covers concurrent ranged reconstruction, genuine interrupted HT
 new-session resume, weak/no-range/unknown/empty and ignored-range fallback,
 representation changes, malformed ranges, expected digest mismatch, cancelled requests,
 existing destination and development CLI.
-Rust compiler unavailable in the resumed local environment; first hosted Linux build, lint and all 58 registered tests passed, with format differences corrected in the next candidate. Eight Python fixture tests passed locally. A new cross-process CLI resume test is included; CI on the exact revision is required before promoting this work.
+Rust compiler unavailable in the resumed local environment; first hosted Linux build, lint and all 58 registered tests passed, with format differences corrected in the next candidate. Eight Python fixture tests passed locally. The corrected runtime commit 84b1204 passed all checks and the cross-process CLI resume test on Linux and Windows (CI 53020373182); macOS runtime job was queued at publication.
