@@ -2,13 +2,13 @@ use faylink_config::{NetworkConfig, Settings};
 use faylink_contracts::{Cancellation, SourceRef};
 use faylink_domain::{Priority, ResourceId, TaskId, TaskSpec};
 use faylink_protocol_http::{HttpAdapter, HttpPolicy};
-use faylink_runtime::{BatchScheduler, DownloadJob, DownloadReport, RetryPolicy, Runtime};
+use faylink_runtime::{BatchScheduler, DownloadJob, DownloadReport, QueueOutcome, QueueStatus, RetryPolicy, Runtime};
 use std::{env, fs, io::Read, path::PathBuf, process::ExitCode, sync::Arc};
 
 const USAGE: &str =
-    "Usage: faylink [--no-retry] [--fixed-workers] [--config FILE] [--checkpoint-bytes N] <task-id-hex> <url> <destination> <workspace> [expected-sha256]\n\
-     Batch: faylink [options] [--max-tasks N] --batch <TSV-file>\n\
-     TSV: task-id, URL, destination, workspace and optional SHA-256, separated by tabs.\n\
+    "Usage: faylink [--no-retry] [--fixed-workers] [--config FILE] [--checkpoint-bytes N] [--rate-limit BYTES_PER_SEC] <task-id-hex> <url> <destination> <workspace> [expected-sha256]\n\
+     Batch: faylink [options] [--max-tasks N] [--queue-state DIR] [--retry-failed] --batch <TSV-file>\n\
+     TSV: task-id, URL, destination, workspace, optional SHA-256 and optional priority (low/normal/high), separated by tabs.\n\
      Reuse the same task ID, URL and workspace to resume a validated ranged download.\n\
      Only use authorized URLs and trusted local directories.";
 
@@ -24,15 +24,21 @@ fn digest(value: &str) -> Option<[u8; 32]> {
 }
 
 fn parse_job(args: &[String]) -> Result<DownloadJob, &'static str> {
-    if !(4..=5).contains(&args.len()) {
+    if !(4..=6).contains(&args.len()) {
         return Err(USAGE);
     }
     let id = u128::from_str_radix(&args[0], 16).map_err(|_| "Invalid task ID")?;
     let task = TaskId::new(id).map_err(|_| "Invalid task ID")?;
     let resource = ResourceId::new(id).map_err(|_| "Invalid task ID")?;
     let expected_sha256 = match args.get(4) {
-        Some(value) => Some(digest(value).ok_or("Invalid SHA-256")?),
-        None => None,
+        Some(value) if !value.is_empty() => Some(digest(value).ok_or("Invalid SHA-256")?),
+        _ => None,
+    };
+    let priority = match args.get(5).map(String::as_str) {
+        None | Some("normal") => Priority::Normal,
+        Some("low") => Priority::Low,
+        Some("high") => Priority::High,
+        _ => return Err("Invalid priority"),
     };
     let cwd = env::current_dir().map_err(|_| "Cannot determine current directory")?;
     let absolute = |value: &str| cwd.join(PathBuf::from(value));
@@ -44,7 +50,7 @@ fn parse_job(args: &[String]) -> Result<DownloadJob, &'static str> {
             // Temporary local identifiers; there is no source registry yet.
             source: resource,
             destination: resource,
-            priority: Priority::Normal,
+            priority,
             expected_sha256,
         },
         source: Arc::new(SourceRef::new(args[1].clone()).map_err(|_| "Invalid source")?),
@@ -59,6 +65,9 @@ struct Options {
     adaptive: bool,
     checkpoint: usize,
     max_tasks: Option<u32>,
+    rate: Option<u64>,
+    queue_state: Option<PathBuf>,
+    retry_failed: bool,
 }
 
 fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
@@ -68,6 +77,9 @@ fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
         adaptive: true,
         checkpoint: 256 * 1024,
         max_tasks: None,
+        rate: None,
+        queue_state: None,
+        retry_failed: false,
     };
     loop {
         match args.first().map(String::as_str) {
@@ -79,7 +91,11 @@ fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
                 result.adaptive = false;
                 args.remove(0);
             }
-            Some("--config" | "--checkpoint-bytes" | "--max-tasks") => {
+            Some("--retry-failed") => {
+                result.retry_failed = true;
+                args.remove(0);
+            }
+            Some("--config" | "--checkpoint-bytes" | "--max-tasks" | "--rate-limit" | "--queue-state") => {
                 let key = args.remove(0);
                 if args.is_empty() {
                     return Err("Missing option value");
@@ -93,6 +109,12 @@ fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
                     }
                     "--checkpoint-bytes" => {
                         result.checkpoint = value.parse().map_err(|_| "Invalid checkpoint size")?;
+                    }
+                    "--rate-limit" => {
+                        result.rate = Some(value.parse().map_err(|_| "Invalid rate limit")?);
+                    }
+                    "--queue-state" => {
+                        result.queue_state = Some(PathBuf::from(value));
                     }
                     _ => {
                         result.max_tasks = Some(value.parse().map_err(|_| "Invalid task limit")?);
@@ -156,7 +178,9 @@ async fn run() -> Result<(), &'static str> {
         .with_retry_policy(options.retry)
         .with_adaptive(options.adaptive)
         .with_checkpoint_bytes(options.checkpoint)
-        .ok_or("Invalid checkpoint size (1024 to 1048576)")?;
+        .ok_or("Invalid checkpoint size (1024 to 1048576)")?
+        .with_bandwidth_limit(options.rate)
+        .ok_or("Invalid rate limit (1 to 1073741824 bytes/s)")?;
     let cancel = Cancellation::default();
     if args.first().is_some_and(|arg| arg == "--batch") {
         if args.len() != 2 {
@@ -168,16 +192,27 @@ async fn run() -> Result<(), &'static str> {
             .unwrap_or(4.min(options.config.global_workers()));
         let mut scheduler = BatchScheduler::new(runtime, limit).ok_or("Invalid task limit")?;
         let mut failed = false;
-        for (index, result) in scheduler
-            .download_all(jobs, &cancel)
-            .await
-            .into_iter()
-            .enumerate()
-        {
+        let outcomes = if let Some(root) = options.queue_state {
+            fs::create_dir_all(&root).map_err(|_| "Cannot create queue directory")?;
+            scheduler.download_persistent(jobs, root, options.retry_failed, &cancel)
+                .await.map_err(|_| "Queue journal error (manifest, lock or storage)")?
+        } else {
+            if options.retry_failed {
+                return Err("--retry-failed requires --queue-state");
+            }
+            scheduler.download_all(jobs, &cancel).await.into_iter()
+                .map(QueueOutcome::Finished).collect()
+        };
+        for (index, outcome) in outcomes.into_iter().enumerate() {
             print!("Task {}: ", index + 1);
-            match result {
-                Ok(report) => print_report(report),
-                Err(error) => {
+            match outcome {
+                QueueOutcome::Finished(Ok(report)) => print_report(report),
+                QueueOutcome::Skipped(QueueStatus::Completed) => println!("Already completed"),
+                QueueOutcome::Skipped(status) => {
+                    eprintln!("Requires attention: {status:?}");
+                    failed = true;
+                }
+                QueueOutcome::Finished(Err(error)) => {
                     eprintln!("Download failed: {error:?}");
                     failed = true;
                 }
@@ -187,6 +222,9 @@ async fn run() -> Result<(), &'static str> {
             return Err("Some batch downloads failed");
         }
     } else {
+        if options.queue_state.is_some() || options.retry_failed {
+            return Err("Queue options require --batch");
+        }
         let job = parse_job(&args)?;
         match runtime.download(&job, &cancel).await {
             Ok(report) => print_report(report),

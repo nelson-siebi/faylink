@@ -39,8 +39,17 @@ pub(super) async fn download(
     let buffer_bytes = runtime.config.buffer_bytes() as usize;
     loop {
         cancel.check()?;
-        let mut bytes = vec![0; buffer_bytes];
+        let reserved = match &runtime.bandwidth {
+            Some(budget) => budget.reserve(buffer_bytes, cancel, cancel).await?,
+            None => buffer_bytes,
+        };
+        let mut bytes = vec![0; reserved];
         let count = stream.read(&mut bytes, cancel).await?;
+        if count <= reserved {
+            if let Some(budget) = &runtime.bandwidth {
+                budget.refund(reserved - count)?;
+            }
+        }
         if count == 0 {
             break;
         }

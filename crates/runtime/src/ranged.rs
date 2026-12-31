@@ -48,6 +48,7 @@ pub(super) async fn download(
         epoch,
         buffer_bytes: runtime.config.buffer_bytes() as usize,
         checkpoint_bytes: runtime.checkpoint_bytes,
+        bandwidth: runtime.bandwidth.clone(),
         // Serialize read-modify-commit of the shared range set; file I/O runs
         // in the blocking pool, not on asynchronous networking threads.
         checkpoint_gate: Mutex::new(()),
@@ -163,6 +164,7 @@ struct WorkerContext {
     epoch: u64,
     buffer_bytes: usize,
     checkpoint_bytes: usize,
+    bandwidth: Option<Arc<crate::bandwidth::Bandwidth>>,
     checkpoint_gate: Mutex<()>,
     cancel: Cancellation,
     stop: Cancellation,
@@ -198,12 +200,20 @@ impl WorkerContext {
             let mut filled = 0;
             while filled < limit {
                 self.check()?;
-                let read_end = limit.min(filled + self.buffer_bytes);
+                let maximum = (limit - filled).min(self.buffer_bytes);
+                let reserved = match &self.bandwidth {
+                    Some(budget) => budget.reserve(maximum, &self.cancel, &self.stop).await?,
+                    None => maximum,
+                };
+                let read_end = filled + reserved;
                 let count = stream
                     .read(&mut buffer[filled..read_end], &self.cancel)
                     .await?;
                 if count == 0 || count > read_end - filled {
                     return Err(DownloadError::InvalidResponse.into());
+                }
+                if let Some(budget) = &self.bandwidth {
+                    budget.refund(reserved - count)?;
                 }
                 filled += count;
             }

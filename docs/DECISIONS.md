@@ -33,3 +33,6 @@ See [ADR-005](adr/005-local-runtime.md): single-task composition with bounded pe
 
 ## Network policy and scheduler
 See [ADR-006](adr/006-retry-scheduler-adaptive.md): bounded retries, conservative batch reservations, adaptive bounded lease waves and checkpoint batching. Decisions are deterministic, configurable and independent of AI.
+
+## Shared bandwidth and persistent queue
+See [ADR-007](adr/007-persistent-queue-and-bandwidth.md): bounded application pacing and durable batch status without raw URL persistence.

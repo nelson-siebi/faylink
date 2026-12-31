@@ -1,9 +1,10 @@
 //! Bounded batch scheduler; reservations are conservative caps for entire tasks.
-use crate::{DownloadJob, DownloadReport, Runtime, RuntimeError};
+use crate::{blocking, DownloadJob, DownloadReport, Runtime, RuntimeError};
 use faylink_config::NetworkConfig;
 use faylink_contracts::Cancellation;
-use faylink_domain::DownloadError;
-use std::collections::{HashMap, HashSet, VecDeque};
+use faylink_domain::{DownloadError, Priority};
+use faylink_storage::queue::{QueueJournal, QueueStatus};
+use std::{collections::{HashMap, HashSet, VecDeque}, sync::Arc};
 use tokio::task::{Id, JoinSet};
 
 pub struct BatchScheduler {
@@ -32,11 +33,20 @@ impl BatchScheduler {
     }
 
     /// Results preserve input order, including per-job errors. No failure
-    /// cancels unrelated jobs. FIFO except when an origin is fully reserved.
+    /// cancels unrelated jobs. Stable priority order, skipping saturated origins.
     pub async fn download_all(
         &mut self,
         jobs: Vec<DownloadJob>,
         cancel: &Cancellation,
+    ) -> Vec<Result<DownloadReport, RuntimeError>> {
+        self.download_all_inner(jobs, cancel, None).await
+    }
+
+    pub(crate) async fn download_all_inner(
+        &mut self,
+        jobs: Vec<DownloadJob>,
+        cancel: &Cancellation,
+        journal: Option<Arc<QueueJournal>>,
     ) -> Vec<Result<DownloadReport, RuntimeError>> {
         let count = jobs.len();
         if count > 1024 {
@@ -58,6 +68,12 @@ impl BatchScheduler {
                 Err(error) => results[index] = Some(Err(error.into())),
             }
         }
+        // Stable priority order within this finite batch; active jobs are not revoked.
+        queue.make_contiguous().sort_by_key(|pending| match pending.job.spec.priority {
+            Priority::High => 0,
+            Priority::Normal => 1,
+            Priority::Low => 2,
+        });
         let config = self.runtime.config;
         let global_cap = config.global_workers();
         let origin_cap = config.origin_workers();
@@ -97,7 +113,10 @@ impl BatchScheduler {
                 .expect("bounded reservation");
                 let token = cancel.clone();
                 let Pending { index, job, origin } = pending;
-                let handle = workers.spawn(async move { runtime.download(&job, &token).await });
+                let journal = journal.clone();
+                let handle = workers.spawn(async move {
+                    run_job(&mut runtime, &job, &token, journal).await
+                });
                 active.insert(
                     handle.id(),
                     Reservation {
@@ -130,4 +149,44 @@ impl BatchScheduler {
             .map(|r| r.unwrap_or(Err(RuntimeError::Worker)))
             .collect()
     }
+}
+
+async fn run_job(
+    runtime: &mut Runtime,
+    job: &DownloadJob,
+    cancel: &Cancellation,
+    journal: Option<Arc<QueueJournal>>,
+) -> Result<DownloadReport, RuntimeError> {
+    let Some(journal) = journal else {
+        return runtime.download(job, cancel).await;
+    };
+    let id = job.spec.id;
+    let start = Arc::clone(&journal);
+    let destination = job.destination.clone();
+    blocking(move || {
+        if std::fs::symlink_metadata(&destination).is_ok() {
+            start.transition(id, QueueStatus::Pending, QueueStatus::NeedsReview)?;
+            return Err(DownloadError::Permission.into());
+        }
+        start.transition(id, QueueStatus::Pending, QueueStatus::Running)?;
+        Ok(())
+    }).await?;
+    let result = runtime.download(job, cancel).await;
+    let destination = job.destination.clone();
+    let success = result.is_ok();
+    let cancelled = matches!(&result, Err(RuntimeError::Transfer(DownloadError::Cancelled)));
+    blocking(move || {
+        let next = if success {
+            QueueStatus::Completed
+        } else if std::fs::symlink_metadata(&destination).is_ok() {
+            QueueStatus::NeedsReview
+        } else if cancelled {
+            QueueStatus::Pending
+        } else {
+            QueueStatus::Failed
+        };
+        journal.transition(id, QueueStatus::Running, next)?;
+        Ok(())
+    }).await?;
+    result
 }

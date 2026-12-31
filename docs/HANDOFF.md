@@ -8,3 +8,5 @@
 6. Nom Faylink provisoire; fichier LICENSE Apache-2.0 existant, préservé. Aucun compte Nelsius obligatoire.
 
 Lot ADR-006: retries, batch scheduler, adaptation et checkpoints regroupés, testés sur Linux (68 tests Rust) et Windows (67). CI 53022445529; vérifier le test macOS encore en cours lors de la publication. Le benchmark Linux release a réellement mesuré Faylink, Python et aria2; résultats bruts dans benchmarks/results/ et analyse dans benchmarks/README.md. La comparaison IDM nécessite un environnement autorisé avec le logiciel installé; ne pas inventer de résultats.
+
+2027-01-01: ADR-007 ajoute le plafond partagé, priorités et journal SQLite de lots. Vérifier la CI exacte et le stress 2 Gio. Le manifeste doit être conservé; aucun daemon ou IPC opérationnel.

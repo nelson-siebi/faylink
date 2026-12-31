@@ -33,9 +33,15 @@
 - Adds policy/planner and real HTTP retry, cancellation, adaptive, batch and CLI tests, plus a verified synthetic comparison harness for release Faylink, Python and optional aria2/external clients.
 - Python fixture tests and baseline benchmark passed locally; Rust toolchain remains unavailable locally. First candidate 5e02cc3: Windows and Linux Rust tests and Clippy passed, format check required corrections. Follow-up adds instrumented live connection counts, source-change-on-reconnect coverage, separate-process Python baseline and optional GNU time RSS/CPU; Corrected commit `3483621dcfb133245b9126ed8f0d0b2251fd2c50` passed CI 53022445529 on Linux (68 registered Rust tests) and Windows (67, Unix-only test excluded), both formatting, Clippy and eight Python tests. macOS format and Clippy passed; its Rust tests were in progress at last check. Both Linux and Windows passed instrumented connection-limit and source-identity tests. The Linux release benchmark measured Faylink, Python and aria2; data and limits recorded in benchmarks/README.md, with no IDM result. IDM is not available in the local environment and is not measured.
 
+## 2027-01-01 — shared bandwidth and persistent queue candidate
+- Previous network runtime CI 53022445529 completed successfully on Linux, Windows and macOS.
+- Shared application-read token bucket, stable task priority and SQLite persistent batch journal, explicit failed-task retry and conservative ambiguous-output handling.
+- Large 2 GiB streaming stress scenario with a deliberate HTTP connection cut and digest verification; CI required to establish actual result.
+- Python fixture tests passed locally; Rust toolchain unavailable in restored environment. Hosted compile, format, tests and stress pending.
+
 ## Next steps
 1. Verify the pending macOS runtime CI and fix any failures; add disk-full, interrupted initialization and finalization recovery tests.
-2. Verify remaining macOS runtime CI; next extend scheduler with progress events, automatic per-origin cooldown, rate limits and priorities.
+2. Verify shared-bandwidth/persistent-queue CI; next extend scheduler with progress events, automatic per-origin cooldown, rate limits and priorities.
 3. Complete HTTP-date Retry-After, explicit cancellation/failure transitions, redirect and source-refresh policy, HTTPS/HTTP2 integration testing, dependency audit/MSRV.
 4. Only mark v0.2 completed when actual disk downloads, fallback, integrity and durable recovery are validated.
 

@@ -85,3 +85,23 @@ and optionally accepts an external foreground client command; IDM is not install
 or measured by default. See [ADR-006](docs/adr/006-retry-scheduler-adaptive.md).
 
 See [benchmark evidence and raw results](benchmarks/README.md). These are small loopback smoke tests, not claims about internet or competitors.
+
+## Shared bandwidth and persistent queue (development candidate)
+
+Pass `--rate-limit 1048576` for one MiB/s shared application-payload budget.
+In TSV, use a sixth column `low`, `normal` or `high` (leave the fifth SHA-256
+column blank if not supplied). For durable batch state:
+
+```sh
+faylink --queue-state ./queue-state --max-tasks 4 --batch tasks.tsv
+```
+
+Rerun the same manifest to recover interrupted tasks and skip recorded completed
+ones. Add `--retry-failed` to explicitly retry failed tasks. Unrecorded existing
+outputs are flagged for review, not overwritten. Keep the manifest in a trusted
+local directory; the database does not store raw URLs or paths.
+
+Large synthetic interruption test:
+`python benchmarks/stress.py --faylink target/release/faylink --size-mib 2048`.
+Requires roughly 4.25 GiB free disk space, plus normal build files.
+See [ADR-007](docs/adr/007-persistent-queue-and-bandwidth.md).

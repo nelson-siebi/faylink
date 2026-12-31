@@ -1,18 +1,23 @@
 //! Single-task local composition; transports, planning and persistence stay separate.
 //! No server-facing API. Source and paths must be authorized by the local caller.
+mod bandwidth;
+mod persistent;
 mod policy;
 mod ranged;
 mod scheduler;
 mod sequential;
 
+use bandwidth::Bandwidth;
 use faylink_config::NetworkConfig;
 use faylink_contracts::{Cancellation, ProtocolAdapter, SourceRef};
 use faylink_domain::{DownloadError, TaskSpec};
 use faylink_engine::EngineError;
 use faylink_storage::StorageError;
+pub use persistent::QueueOutcome;
 pub use policy::RetryPolicy;
 use policy::{wait_retry, AdaptiveController};
 pub use scheduler::BatchScheduler;
+pub use faylink_storage::queue::QueueStatus;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -76,6 +81,7 @@ pub struct Runtime {
     retry: RetryPolicy,
     adaptive: bool,
     checkpoint_bytes: usize,
+    bandwidth: Option<Arc<Bandwidth>>,
 }
 
 impl Runtime {
@@ -86,6 +92,7 @@ impl Runtime {
             retry: RetryPolicy::default(),
             adaptive: true,
             checkpoint_bytes: 256 * 1024,
+            bandwidth: None,
         }
     }
 
@@ -105,6 +112,16 @@ impl Runtime {
             return None;
         }
         self.checkpoint_bytes = bytes;
+        Some(self)
+    }
+
+    /// One shared payload budget across this runtime and its scheduler clones.
+    /// Use None to disable the cap.
+    pub fn with_bandwidth_limit(mut self, bytes_per_second: Option<u64>) -> Option<Self> {
+        self.bandwidth = match bytes_per_second {
+            Some(rate) => Some(Arc::new(Bandwidth::new(rate)?)),
+            None => None,
+        };
         Some(self)
     }
 

@@ -18,3 +18,5 @@ v0.2 increments: strict HTTP adapter and separate durable storage implemented. H
 Benchmark against IDM, aria2, FDM and native browsers under identical controlled conditions. Report throughput, CPU, memory, latency, recovery and integrity; publish methodology and raw results. No superiority claims until measured.
 
 Network-runtime increment: bounded retry, batch worker reservation, adaptive wave controller, checkpoint batching and synthetic benchmark harness implemented; hosted Linux/Windows validation passed, macOS testing pending at last check. v0.3 is not complete: actual WAN throughput, latency, resource and stability evidence remains required.
+
+2027-01-01: shared bandwidth, dispatch priorities, persistent finite queue and 2 GiB interrupted transfer scenario implemented as a candidate. Validate CI before promotion; daemon/IPC and dynamic priorities remain open.

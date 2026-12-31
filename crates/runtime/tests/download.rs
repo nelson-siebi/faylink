@@ -543,3 +543,67 @@ async fn batch_limits_measured_live_connections_per_origin_and_globally() {
     assert!(b.peak.load(SeqCst) <= 2);
     assert_eq!(global.active.load(SeqCst), 0);
 }
+
+#[tokio::test]
+async fn shared_rate_limit_applies_to_ranged_and_sequential_jobs() {
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let runtime = runtime(2).with_bandwidth_limit(Some(8192)).unwrap();
+    let mut batch = BatchScheduler::new(runtime, 2).unwrap();
+    let jobs = vec![
+        f.job(root.path(), "/file", 1),
+        f.job(root.path(), "/no-range", 2),
+    ];
+    let started = std::time::Instant::now();
+    let outcomes = batch.download_all(jobs, &Cancellation::default()).await;
+    assert!(outcomes.iter().all(Result::is_ok));
+    // 16 KiB total at 8 KiB/s, less the initial ~0.1 s burst.
+    assert!(started.elapsed() >= Duration::from_millis(1700));
+}
+
+#[test]
+fn cli_persistent_queue_skips_completed_and_refuses_changed_manifest() {
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let manifest = root.path().join("batch.tsv");
+    let queue = root.path().join("queue");
+    let state = root.path().join("state");
+    let first = root.path().join("first.bin");
+    let second = root.path().join("second.bin");
+    let contents = format!(
+        "1\t{}/file\t{}\t{}\t\tlow\n2\t{}/no-range\t{}\t{}\t\thigh\n",
+        f.base, first.display(), state.display(), f.base, second.display(), state.display()
+    );
+    fs::write(&manifest, &contents).unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_faylink"))
+            .arg("--queue-state").arg(&queue)
+            .arg("--max-tasks").arg("1")
+            .arg("--batch").arg(&manifest)
+            .output().unwrap()
+    };
+    assert!(run().status.success());
+    assert_eq!(fs::read(&first).unwrap(), expected());
+    assert_eq!(fs::read(&second).unwrap(), expected());
+    let again = run();
+    assert!(again.status.success());
+    assert_eq!(String::from_utf8_lossy(&again.stdout).matches("Already completed").count(), 2);
+    fs::write(&manifest, contents.replace("low", "normal")).unwrap();
+    assert!(!run().status.success());
+}
+
+#[tokio::test]
+async fn persistent_queue_marks_unrecorded_output_for_review() {
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let journal = root.path().join("queue");
+    fs::create_dir(&journal).unwrap();
+    let job = f.job(root.path(), "/file", 1);
+    fs::write(&job.destination, b"external").unwrap();
+    let mut scheduler = BatchScheduler::new(runtime(1), 1).unwrap();
+    let result = scheduler.download_persistent(vec![job], journal.clone(), false, &Cancellation::default()).await.unwrap();
+    assert!(matches!(&result[0], faylink_runtime::QueueOutcome::Finished(Err(_))));
+    let job = f.job(root.path(), "/file", 1);
+    let result = scheduler.download_persistent(vec![job], journal, false, &Cancellation::default()).await.unwrap();
+    assert!(matches!(&result[0], faylink_runtime::QueueOutcome::Skipped(faylink_runtime::QueueStatus::NeedsReview)));
+}

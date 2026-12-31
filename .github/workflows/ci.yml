@@ -32,3 +32,7 @@ jobs:
       - name: Verified loopback release benchmark
         if: "runner.os == 'Linux' && !cancelled()"
         run: python benchmarks/run.py --faylink target/release/faylink --repeats 2
+      - name: Large interrupted transfer
+        if: "runner.os == 'Linux' && !cancelled()"
+        timeout-minutes: 12
+        run: python benchmarks/stress.py --faylink target/release/faylink --size-mib 2048

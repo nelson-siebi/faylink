@@ -27,3 +27,5 @@ Add bounded retry/backoff, Retry-After delay, cancellation during backoff, adapt
 Follow-up measures live adapter operations under global and per-origin caps using two actual loopback origins; tests rejection of changed identity after reconnect. Benchmark records optional GNU time peak RSS and CPU in addition to verified wall time.
 
 CI 53022445529 on corrected code 3483621: all Linux/Windows format, Clippy, Rust (68/67 registered) and Python (8 each) checks passed; macOS format/Clippy passed, Rust tests pending at last check. Both platforms passed measured live connection caps and source-change rejection. Release benchmark completed successfully on Linux; raw data in benchmarks/results/.
+
+ADR-007: test du débit partagé entre HTTP segmenté/séquentiel, réouverture et verrou exclusif du journal, CLI multi-processus, manifeste modifié, fichier ambigu. Scénario de stress 2 Gio avec coupure, reprise et SHA-256. Validation Rust/benchmark via CI en attente.
