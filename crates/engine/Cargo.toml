@@ -1,0 +1,14 @@
+[package]
+name = "faylink-engine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+faylink-domain = { path = "../domain" }
+faylink-contracts = { path = "../contracts" }
+faylink-config = { path = "../config" }
+faylink-segment = { path = "../segment" }
+
+[lints]
+workspace = true

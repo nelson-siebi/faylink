@@ -18,7 +18,7 @@ The engine is intended to be modular, configurable, cross-platform and independe
 
 ## Development
 
-Requires stable Rust and Python 3 for the local HTTP fixture. No third-party Rust dependencies in this increment.
+Requires stable Rust and Python 3 for the local HTTP fixture. The domain and segment planner use only the standard library; config uses Serde and TOML. Dependencies are locked in Cargo.lock.
 
 ```sh
 cargo build --workspace --locked
@@ -28,4 +28,6 @@ cargo test --workspace --locked
 python -m unittest discover -s tests/fixtures -v
 ```
 
-Current crates: `faylink-domain` (ranges and task lifecycle), `faylink-contracts` (runtime-independent ports), `faylink-config` (validated policy defaults). No working download engine yet.
+Current crates: `faylink-domain` (ranges, metadata and lifecycle), `faylink-contracts` (runtime-independent ports), `faylink-config` (versioned TOML policy), `faylink-segment` (bounded range leases), `faylink-engine` (pure coordination). No real network downloader yet.
+
+Configuration: see [defaults.toml](crates/config/defaults.toml); schema v1 rejects unknown keys and invalid values. See [ADR-002](docs/adr/002-ranged-planning-and-config.md) for planner invariants and limitations.

@@ -1,6 +1,6 @@
 # Roadmap
 
-v0.1 is in progress: the first workspace/domain/contracts/config increment and fixture self-tests pass locally. Remaining milestones are planned; hosted CI and v0.1 exit criteria are not yet verified.
+v0.1 second increment: workspace, domain, contracts, versioned configuration, range planner and pure coordinator implemented and tested locally (30 Rust + 7 Python tests). First increment hosted CI passed; latest CI pending. Next: actual HTTP/storage adapters and integration tests for v0.2. No release tag yet.
 
 | Version | Scope | Exit criteria |
 |---|---|---|

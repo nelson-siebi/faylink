@@ -1,4 +1,7 @@
 //! Runtime policy values with bounded, validated construction.
+mod file;
+pub use file::{LoadError, Settings, CURRENT_SCHEMA, DEFAULT_TOML, MAX_CONFIG_BYTES};
+
 use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
@@ -74,8 +77,7 @@ impl NetworkConfig {
 
 impl Default for NetworkConfig {
     fn default() -> Self {
-        Self::new(16, 8, 2 * 1024 * 1024, Duration::from_secs(2), 64 * 1024)
-            .expect("built-in network policy must be valid")
+        Settings::default().network()
     }
 }
 

@@ -1,8 +1,10 @@
 //! Pure domain types. No runtime, database or transport dependency.
 mod range;
+mod spec;
 mod task;
 
 pub use range::SegmentRange;
+pub use spec::{Priority, ResourceId, TaskSpec};
 pub use task::{Task, TaskId, TaskState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

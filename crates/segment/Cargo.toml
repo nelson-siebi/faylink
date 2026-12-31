@@ -1,0 +1,11 @@
+[package]
+name = "faylink-segment"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+faylink-domain = { path = "../domain" }
+
+[lints]
+workspace = true

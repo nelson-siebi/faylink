@@ -1,0 +1,8 @@
+schema_version = 1
+
+[network]
+global_workers = 16
+origin_workers = 8
+min_segment_bytes = 2097152
+measurement_window_ms = 2000
+buffer_bytes = 65536

@@ -18,3 +18,6 @@ MSRV, exact crate versions, API schema, IPC transport, checkpoint durability pol
 
 ## 2026-12-31 implementation notes
 See [ADR-001](adr/001-modular-foundations.md). Start with standard-library-only foundation crates and object-safe boxed futures; choose concrete runtime and adapters only when building the actual engine. Do not treat port signatures as stable SDK contracts.
+
+## Second increment
+See [ADR-002](adr/002-ranged-planning-and-config.md): deterministic bounded leases, task-scoped coordination and strict versioned TOML via Serde. Standard-library-only domain/planner; config dependencies locked. Adapter durability and global scheduling remain open.
