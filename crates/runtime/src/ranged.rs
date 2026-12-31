@@ -142,7 +142,11 @@ pub(super) async fn download(
         cp.state = TaskState::Verifying;
         storage.commit_checkpoint(&cp)?;
         cancellation.check()?;
-        Ok(storage.publish(&destination, expected)?)
+        match storage.publish_cancelable(&destination, expected, &cancellation) {
+            Ok(digest) => Ok(digest),
+            Err(faylink_storage::StorageError::Cancelled) => Err(DownloadError::Cancelled.into()),
+            Err(error) => Err(error.into()),
+        }
     })
     .await?;
     Ok(DownloadReport {

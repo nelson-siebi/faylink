@@ -1,6 +1,7 @@
 //! Single-task local composition; transports, planning and persistence stay separate.
 //! No server-facing API. Source and paths must be authorized by the local caller.
 mod bandwidth;
+mod cooldown;
 mod persistent;
 mod policy;
 mod progress;
@@ -9,6 +10,7 @@ mod scheduler;
 mod sequential;
 
 use bandwidth::Bandwidth;
+use cooldown::Cooldown;
 use faylink_config::NetworkConfig;
 use faylink_contracts::{Cancellation, ProtocolAdapter, SourceRef};
 use faylink_domain::{DownloadError, TaskSpec};
@@ -86,6 +88,7 @@ pub struct Runtime {
     checkpoint_bytes: usize,
     bandwidth: Option<Arc<Bandwidth>>,
     progress: Option<ProgressBus>,
+    cooldown: Arc<Cooldown>,
 }
 
 impl Runtime {
@@ -98,6 +101,7 @@ impl Runtime {
             checkpoint_bytes: 256 * 1024,
             bandwidth: None,
             progress: None,
+            cooldown: Arc::new(Cooldown::default()),
         }
     }
 
@@ -167,7 +171,24 @@ impl Runtime {
         let mut controller = AdaptiveController::new(self.config, self.adaptive);
         let mut identity = None;
         let mut attempt = 1;
+        let origin = self.adapter.origin_key(&job.source)?;
         loop {
+            let mut waited = false;
+            loop {
+                cancel.check()?;
+                let delay = self.cooldown.remaining(&origin, self.retry.maximum())?;
+                if delay.is_zero() {
+                    break;
+                }
+                if !waited {
+                    reporter.phase(ProgressPhase::OriginWaiting);
+                    waited = true;
+                }
+                wait_retry(delay, cancel).await?;
+            }
+            if waited {
+                reporter.phase(ProgressPhase::Probing);
+            }
             let result = self
                 .download_attempt(job, cancel, &mut identity, &mut controller, reporter)
                 .await;
@@ -178,6 +199,7 @@ impl Runtime {
                     return Ok(report);
                 }
                 Err(error) => {
+                    self.cooldown.observe(&origin, &error)?;
                     cancel.check()?;
                     let Some(delay) = self.retry.delay(attempt, &error) else {
                         return Err(error);

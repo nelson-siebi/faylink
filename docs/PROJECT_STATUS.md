@@ -56,3 +56,8 @@ Runtime limits: checkpoint batching, bounded retries and global/per-origin limit
 - Previous queue commit 5a76a2b: CI 53058079754 green Linux and Windows (format, Clippy, tests, release stress on Linux); macOS still running at last check.
 - ADR-008: per-task bounded progress observation, attempt/phase transitions, durable ranged checkpoints versus temporary sequential data, coalesced updates. Unit and real HTTP tests added for lag, retries, cancellation and both transfer modes. Rust validation pending CI; local toolchain unavailable.
 - Event stream is best effort, not authoritative queue state. No daemon/API or UI.
+
+## 2027-01-01 — server cooldown and finalization candidate
+- Shared cooldown on explicit server Retry-After, isolated per origin, checked before each attempt. Long/unknown delay defers without retrying prematurely; existing in-flight transfers are not stopped.
+- Cancellable ranged finalization; disk-full error injection in the copy writer and cancellation/reopen/publication recovery tests. Physical disk-full and crash at rename are still untested.
+- Hosted validation pending; code saved in the v0.3-progress branch alongside ADR-008.

@@ -39,3 +39,6 @@ See [ADR-007](adr/007-persistent-queue-and-bandwidth.md): bounded application pa
 
 ## Progress observation
 See [ADR-008](adr/008-progress-events.md): optional bounded, nonblocking local events with explicit lag and durable/temporary byte distinction.
+
+## Origin cooldown and publication
+See [ADR-009](adr/009-origin-cooldown-and-finalization.md): explicit shared server delays, bounded origin registry, cancellable verification/copy.

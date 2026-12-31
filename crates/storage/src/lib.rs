@@ -398,6 +398,18 @@ impl StorageSession {
         destination: &Path,
         expected: Option<[u8; 32]>,
     ) -> Result<[u8; 32], StorageError> {
+        self.publish_cancelable(destination, expected, &Cancellation::default())
+    }
+
+    /// Cancellation is honored through the copy and before atomic publication.
+    /// Once the no-clobber rename succeeds, publication cannot be undone.
+    pub fn publish_cancelable(
+        &self,
+        destination: &Path,
+        expected: Option<[u8; 32]>,
+        cancel: &Cancellation,
+    ) -> Result<[u8; 32], StorageError> {
+        check_cancel(cancel)?;
         let mut s = self.state()?;
         if !complete(&s.committed, self.total) || !s.leases.is_empty() {
             return Err(StorageError::InvalidCheckpoint);
@@ -419,21 +431,9 @@ impl StorageSession {
         }
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;
         s.data.seek(SeekFrom::Start(0))?;
-        let mut hash = Sha256::new();
-        let mut remaining = self.total;
-        let mut buf = [0u8; 64 * 1024];
-        while remaining > 0 {
-            let count = remaining.min(buf.len() as u64) as usize;
-            s.data.read_exact(&mut buf[..count])?;
-            hash.update(&buf[..count]);
-            temp.write_all(&buf[..count])?;
-            remaining -= count as u64;
-        }
-        let actual: [u8; 32] = hash.finalize().into();
-        if expected.is_some_and(|e| e != actual) {
-            return Err(StorageError::Integrity);
-        }
+        let actual = copy_verified(&mut s.data, &mut temp, self.total, expected, cancel)?;
         temp.as_file().sync_all()?;
+        check_cancel(cancel)?;
         temp.persist_noclobber(destination).map_err(|e| {
             if e.error.kind() == io::ErrorKind::AlreadyExists {
                 StorageError::Exists
@@ -444,6 +444,36 @@ impl StorageSession {
         sync_directory(parent)?;
         Ok(actual)
     }
+}
+
+fn check_cancel(cancel: &Cancellation) -> Result<(), StorageError> {
+    cancel.check().map_err(|_| StorageError::Cancelled)
+}
+
+fn copy_verified(
+    source: &mut impl Read,
+    destination: &mut impl Write,
+    total: u64,
+    expected: Option<[u8; 32]>,
+    cancel: &Cancellation,
+) -> Result<[u8; 32], StorageError> {
+    let mut hash = Sha256::new();
+    let mut remaining = total;
+    let mut buf = [0u8; 64 * 1024];
+    while remaining > 0 {
+        check_cancel(cancel)?;
+        let count = remaining.min(buf.len() as u64) as usize;
+        source.read_exact(&mut buf[..count])?;
+        hash.update(&buf[..count]);
+        destination.write_all(&buf[..count])?;
+        remaining -= count as u64;
+    }
+    check_cancel(cancel)?;
+    let actual: [u8; 32] = hash.finalize().into();
+    if expected.is_some_and(|e| e != actual) {
+        return Err(StorageError::Integrity);
+    }
+    Ok(actual)
 }
 
 impl StorageBackend for StorageSession {
@@ -575,4 +605,34 @@ fn decode_state(value: i64) -> Result<TaskState, StorageError> {
         13 => TaskState::Recovering,
         _ => return Err(StorageError::InvalidCheckpoint),
     })
+}
+
+#[cfg(test)]
+mod publication_fault_tests {
+    use super::*;
+
+    struct FullDisk;
+
+    impl Write for FullDisk {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::StorageFull))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn simulated_disk_full_maps_to_recoverable_storage_error() {
+        let error = copy_verified(
+            &mut &b"data"[..],
+            &mut FullDisk,
+            4,
+            None,
+            &Cancellation::default(),
+        )
+        .unwrap_err();
+        assert_eq!(DownloadError::from(error), DownloadError::DiskFull);
+    }
 }

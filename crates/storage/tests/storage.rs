@@ -300,3 +300,29 @@ fn rejects_symlink_task_directory() {
     ));
     assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn cancelled_finalization_keeps_checkpoint_available_for_republication() {
+    let root = tempdir().unwrap();
+    let s = session(root.path(), 8);
+    let e = s.epoch().unwrap();
+    s.claim(e, 1, range(0, 8)).unwrap();
+    s.write_at(e, 1, range(0, 8), b"abcdefgh").unwrap();
+    s.commit_checkpoint(&cp(e, 2, TaskState::Verifying, vec![range(0, 8)]))
+        .unwrap();
+    s.release(e, 1).unwrap();
+    let dest = root.path().join("recover.bin");
+    let cancel = Cancellation::default();
+    cancel.cancel();
+    assert!(matches!(
+        s.publish_cancelable(&dest, None, &cancel),
+        Err(StorageError::Cancelled)
+    ));
+    assert!(!dest.exists());
+    drop(s);
+    let s = session(root.path(), 8);
+    assert_eq!(s.checkpoint().unwrap().durable_ranges, vec![range(0, 8)]);
+    s.publish(&dest, Some(Sha256::digest(b"abcdefgh").into()))
+        .unwrap();
+    assert_eq!(fs::read(dest).unwrap(), b"abcdefgh");
+}

@@ -13,6 +13,7 @@ pub enum ProgressPhase {
     Transferring,
     Verifying,
     RetryWaiting,
+    OriginWaiting,
     Completed,
     Failed,
     Cancelled,

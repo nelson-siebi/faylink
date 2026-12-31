@@ -22,3 +22,5 @@ Network-runtime increment: bounded retry, batch worker reservation, adaptive wav
 2027-01-01: shared bandwidth, dispatch priorities, persistent finite queue and 2 GiB interrupted transfer scenario implemented as a candidate. Validate CI before promotion; daemon/IPC and dynamic priorities remain open.
 
 Progress increment: ADR-008 implements a local bounded subscription API, attempt and transfer phases, and durable/temporary byte distinction. Hosted validation pending; next add per-origin cooldown, disk fault tests, and an asynchronous command/control boundary.
+
+ADR-009 candidate: shared origin cooldown and cancellable finalization; remaining scheduler optimization: avoid reserving worker budget for cooling origins, HTTP-date Retry-After support and actual filesystem fault tests. Dynamic queue/control boundary remains next.

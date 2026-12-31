@@ -35,3 +35,7 @@
 
 ## Unreleased — local progress events
 - Optional bounded progress subscription with task, attempt, phase, transfer mode, total and durable bytes. Progress is coalesced; lag is explicit. Hosted CI pending.
+
+## Unreleased — origin cooldown and finalization
+- Share explicit server cooldown across runtime clones; defer unknown or excessive wait.
+- Honor cancellation during ranged publication; simulate disk-full in copy writer and test cancelled finalization recovery.

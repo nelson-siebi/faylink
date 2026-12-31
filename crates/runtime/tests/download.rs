@@ -296,7 +296,8 @@ async fn retries_interruption_and_respects_server_backoff() {
         .await
         .is_err());
     assert!(!job.destination.exists());
-    let job = f.job(root.path(), "/unavailable", 4);
+    let other = Fixture::start();
+    let job = other.job(root.path(), "/unavailable", 4);
     assert!(runtime
         .download(&job, &Cancellation::default())
         .await
@@ -766,4 +767,32 @@ async fn progress_reports_retry_and_cancel_without_blocking() {
     assert!(runtime.download(&job, &cancel).await.is_err());
     assert_eq!(receiver.try_recv().unwrap().phase, ProgressPhase::Probing);
     assert_eq!(receiver.try_recv().unwrap().phase, ProgressPhase::Cancelled);
+}
+
+#[tokio::test]
+async fn server_cooldown_is_shared_by_clones_but_not_other_origins() {
+    let a = Fixture::start();
+    let b = Fixture::start();
+    let root = tempdir().unwrap();
+    let mut first = runtime(1);
+    let mut second = first.clone();
+    let limited = a.job(root.path(), "/retry-deferred", 1);
+    assert!(matches!(
+        first.download(&limited, &Cancellation::default()).await,
+        Err(faylink_runtime::RuntimeError::Transfer(
+            faylink_domain::DownloadError::RetryAfter(_)
+        ))
+    ));
+    let same = a.job(root.path(), "/file", 2);
+    assert!(matches!(
+        second.download(&same, &Cancellation::default()).await,
+        Err(faylink_runtime::RuntimeError::Transfer(
+            faylink_domain::DownloadError::RetryDeferred
+        ))
+    ));
+    let other = b.job(root.path(), "/file", 3);
+    assert!(second
+        .download(&other, &Cancellation::default())
+        .await
+        .is_ok());
 }

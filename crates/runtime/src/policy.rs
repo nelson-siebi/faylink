@@ -37,6 +37,10 @@ impl RetryPolicy {
         }
     }
 
+    pub(crate) fn maximum(self) -> Duration {
+        self.maximum
+    }
+
     pub(crate) fn delay(self, attempt: u32, error: &RuntimeError) -> Option<Duration> {
         if attempt >= self.attempts {
             return None;
