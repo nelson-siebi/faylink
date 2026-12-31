@@ -37,7 +37,7 @@
 - Previous network runtime CI 53022445529 completed successfully on Linux, Windows and macOS.
 - Shared application-read token bucket, stable task priority and SQLite persistent batch journal, explicit failed-task retry and conservative ambiguous-output handling.
 - Large 2 GiB streaming stress scenario with a deliberate HTTP connection cut and digest verification; CI required to establish actual result.
-- Python fixture tests passed locally; Rust toolchain unavailable in restored environment. Candidate 37eaca1 (CI 53057749603): Linux and Windows compile, Clippy, Rust tests and eight Python fixtures passed. Formatting failed; subsequent commit applies the exact CI rustfmt diff and adds a stable-dispatch priority test. macOS and the 2 GiB stress result remain pending.
+- Python fixture tests passed locally; Rust toolchain unavailable in restored environment. Candidate 37eaca1 (CI 53057749603): Linux and Windows compile, Clippy, Rust tests and eight Python fixtures passed. Formatting failed; subsequent commit applies the exact CI rustfmt diff and adds a stable-dispatch priority test. macOS remains pending; Linux release 2 GiB stress passed (24.751 s, 35 MiB resumed, two attempts, eight peak workers, digest verified). Raw results in benchmarks/results/ci-53057749603-stress.json and ci-53057749603.json. Corrected commit 419dafe awaits its own CI.
 
 ## Next steps
 1. Add disk-full, interrupted initialization and finalization recovery tests.

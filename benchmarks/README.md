@@ -45,3 +45,14 @@ verification. IDM is not installed or measured in the hosted Linux runner.
 Future experiments: larger files, controlled bandwidth/latency/loss and
 interruption, external foreground client on a licensed Windows environment,
 more repetitions and confidence intervals.
+
+## 2 GiB interrupted transfer — CI 53057749603 (commit 37eaca1)
+
+The Linux release binary downloaded 2,147,483,648 bytes in 24.751 seconds
+from a synthetic loopback HTTP server, despite a deliberate connection cut.
+It resumed 36,700,160 durable bytes (35 MiB) across two attempts, with eight
+peak workers; output SHA-256 matched the expected digest. Raw results:
+[stress](results/ci-53057749603-stress.json) and
+[8 MiB comparison](results/ci-53057749603.json). The job failed the separate
+format check, not the stress or runtime tests. This is a local synthetic
+correctness and recovery result, not a WAN or IDM comparison.

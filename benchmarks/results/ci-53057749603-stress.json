@@ -1,0 +1,7 @@
+{
+  "bytes": 2147483648,
+  "seconds": 24.751002818000018,
+  "sha256": "382045c648d7c2a42a01bb3132186a0397d40e2e4e85a99377dbc79c20e6671e",
+  "connection_cut": true,
+  "cli": "Completed: Ranged, 2147483648 bytes, 36700160 resumed, SHA-256 382045c648d7c2a42a01bb3132186a0397d40e2e4e85a99377dbc79c20e6671e, attempts 2, peak workers 8"
+}

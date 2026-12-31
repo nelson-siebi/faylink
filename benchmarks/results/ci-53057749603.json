@@ -1,0 +1,120 @@
+{
+  "environment": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "fixture": "loopback synthetic 8 MiB",
+  "note": "end-to-end wall time; includes startup/disk work; durability policies differ",
+  "excluded": [
+    "IDM/external client not supplied"
+  ],
+  "results": [
+    {
+      "client": "python-urllib",
+      "repeat": 1,
+      "bytes": 8388608,
+      "seconds": 0.097396,
+      "mib_per_second": 82.139,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+      "peak_rss_kib": 23636,
+      "cpu_user_seconds": 0.03,
+      "cpu_system_seconds": 0.01
+    },
+    {
+      "client": "faylink-adaptive",
+      "repeat": 1,
+      "bytes": 8388608,
+      "seconds": 0.104675,
+      "mib_per_second": 76.427,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+      "peak_rss_kib": 11648,
+      "cpu_user_seconds": 0,
+      "cpu_system_seconds": 0.02
+    },
+    {
+      "client": "faylink-fixed",
+      "repeat": 1,
+      "bytes": 8388608,
+      "seconds": 0.49282,
+      "mib_per_second": 16.233,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+      "peak_rss_kib": 14180,
+      "cpu_user_seconds": 0.01,
+      "cpu_system_seconds": 0.02
+    },
+    {
+      "client": "faylink-checkpoint-64k",
+      "repeat": 1,
+      "bytes": 8388608,
+      "seconds": 0.424327,
+      "mib_per_second": 18.853,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+      "peak_rss_kib": 12764,
+      "cpu_user_seconds": 0.01,
+      "cpu_system_seconds": 0.04
+    },
+    {
+      "client": "aria2",
+      "repeat": 1,
+      "bytes": 8388608,
+      "seconds": 0.25859,
+      "mib_per_second": 30.937,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+      "peak_rss_kib": 17104,
+      "cpu_user_seconds": 0,
+      "cpu_system_seconds": 0.01
+    },
+    {
+      "client": "faylink-adaptive",
+      "repeat": 2,
+      "bytes": 8388608,
+      "seconds": 0.104293,
+      "mib_per_second": 76.707,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+      "peak_rss_kib": 11764,
+      "cpu_user_seconds": 0,
+      "cpu_system_seconds": 0.02
+    },
+    {
+      "client": "faylink-fixed",
+      "repeat": 2,
+      "bytes": 8388608,
+      "seconds": 0.122773,
+      "mib_per_second": 65.161,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+      "peak_rss_kib": 14312,
+      "cpu_user_seconds": 0,
+      "cpu_system_seconds": 0.02
+    },
+    {
+      "client": "faylink-checkpoint-64k",
+      "repeat": 2,
+      "bytes": 8388608,
+      "seconds": 0.208448,
+      "mib_per_second": 38.379,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+      "peak_rss_kib": 12124,
+      "cpu_user_seconds": 0.02,
+      "cpu_system_seconds": 0.03
+    },
+    {
+      "client": "aria2",
+      "repeat": 2,
+      "bytes": 8388608,
+      "seconds": 0.063808,
+      "mib_per_second": 125.377,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+      "peak_rss_kib": 18472,
+      "cpu_user_seconds": 0.01,
+      "cpu_system_seconds": 0.01
+    },
+    {
+      "client": "python-urllib",
+      "repeat": 2,
+      "bytes": 8388608,
+      "seconds": 0.089575,
+      "mib_per_second": 89.311,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f",
+      "peak_rss_kib": 23624,
+      "cpu_user_seconds": 0.03,
+      "cpu_system_seconds": 0.01
+    }
+  ]
+}
