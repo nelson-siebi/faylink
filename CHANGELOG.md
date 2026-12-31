@@ -26,6 +26,6 @@
 - Add development CLI with optional digest and no-clobber publication.
 - Add real HTTP interruption/restart, exact-byte, negative and CLI tests. Runtime commit 84b1204 passed 59 Rust tests on Linux, 58 on Windows and 8 Python tests on both, plus formatting and Clippy; macOS runtime CI pending. Storage CI passed all three platforms.
 
-## Unreleased — network runtime candidate
+## Unreleased — network runtime increment
 - Bounded retry and Retry-After handling, batch scheduler with shared worker caps, adaptive bounded waves, checkpoint batching and batch CLI.
-- Add retry/policy/planner/batch tests and reproducible synthetic benchmarks. Hosted validation pending.
+- Add retry/policy/planner/batch tests and reproducible synthetic benchmarks. CI 53022445529: 68/67 Rust tests on Linux/Windows, eight Python tests each, format and Clippy passed. macOS test pending at last check. Linux release benchmarks for Faylink, aria2 and Python are recorded with raw results; no IDM measurement.

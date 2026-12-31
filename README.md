@@ -56,9 +56,9 @@ Sources without a strong ranged representation download from offset zero, as one
 stream; interruption of a sequential transfer requires restart. See [ADR-005](docs/adr/005-local-runtime.md).
 Run `cargo test -p faylink-runtime --locked` for the HTTP-to-disk fixture tests.
 
-## Network policy and batch CLI (candidate)
+## Network policy and batch CLI (development)
 
-Default: bounded automatic reconnect, adaptive connections, 256 KiB durable
+Validated on Linux and Windows. Default: bounded automatic reconnect, adaptive connections, 256 KiB durable
 checkpoint batches. Use `--no-retry`, `--fixed-workers`, `--checkpoint-bytes N`,
 or `--config path/to/network.toml` before positional arguments to tune it.
 
@@ -83,3 +83,5 @@ python benchmarks/run.py --faylink target/release/faylink --repeats 3
 On Windows use target/release/faylink.exe. The script detects aria2 if installed
 and optionally accepts an external foreground client command; IDM is not installed
 or measured by default. See [ADR-006](docs/adr/006-retry-scheduler-adaptive.md).
+
+See [benchmark evidence and raw results](benchmarks/README.md). These are small loopback smoke tests, not claims about internet or competitors.

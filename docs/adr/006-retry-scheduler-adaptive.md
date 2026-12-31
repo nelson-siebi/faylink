@@ -1,6 +1,6 @@
 # ADR-006 — Retry, batch scheduling, adaptive network policy
 
-Status: implementation candidate; hosted CI required.
+Status: accepted development increment; Linux/Windows hosted CI passed on 3483621; macOS Rust tests pending at last check. Linux release benchmark completed with aria2 and Python; see benchmarks/README.md.
 
 - Runtime retries transient transport failures and valid Retry-After delay-seconds
   from 429/503. Default: four total attempts, exponential 250 ms base with 30 s

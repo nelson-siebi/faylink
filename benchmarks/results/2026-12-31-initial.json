@@ -1,0 +1,91 @@
+{
+  "environment": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+  "fixture": "loopback synthetic 8 MiB",
+  "note": "end-to-end wall time; includes startup/disk work; durability policies differ",
+  "excluded": [],
+  "results": [
+    {
+      "client": "python-urllib",
+      "repeat": 1,
+      "bytes": 8388608,
+      "seconds": 0.017498,
+      "mib_per_second": 457.19,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f"
+    },
+    {
+      "client": "faylink-adaptive",
+      "repeat": 1,
+      "bytes": 8388608,
+      "seconds": 0.048367,
+      "mib_per_second": 165.401,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f"
+    },
+    {
+      "client": "faylink-fixed",
+      "repeat": 1,
+      "bytes": 8388608,
+      "seconds": 0.051073,
+      "mib_per_second": 156.637,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f"
+    },
+    {
+      "client": "faylink-checkpoint-64k",
+      "repeat": 1,
+      "bytes": 8388608,
+      "seconds": 0.106879,
+      "mib_per_second": 74.851,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f"
+    },
+    {
+      "client": "aria2",
+      "repeat": 1,
+      "bytes": 8388608,
+      "seconds": 0.173093,
+      "mib_per_second": 46.218,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f"
+    },
+    {
+      "client": "faylink-adaptive",
+      "repeat": 2,
+      "bytes": 8388608,
+      "seconds": 0.047672,
+      "mib_per_second": 167.815,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f"
+    },
+    {
+      "client": "faylink-fixed",
+      "repeat": 2,
+      "bytes": 8388608,
+      "seconds": 0.048681,
+      "mib_per_second": 164.337,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f"
+    },
+    {
+      "client": "faylink-checkpoint-64k",
+      "repeat": 2,
+      "bytes": 8388608,
+      "seconds": 0.113465,
+      "mib_per_second": 70.506,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f"
+    },
+    {
+      "client": "aria2",
+      "repeat": 2,
+      "bytes": 8388608,
+      "seconds": 0.032553,
+      "mib_per_second": 245.752,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f"
+    },
+    {
+      "client": "python-urllib",
+      "repeat": 2,
+      "bytes": 8388608,
+      "seconds": 0.009356,
+      "mib_per_second": 855.071,
+      "sha256": "7d212b9c884f5c77896de960ae17cc341cda43b14d6a971f34ca29ebd4badf7f"
+    }
+  ],
+  "commit": "5e02cc3c37a0ba44b2c8e438066d74b9ed397b37",
+  "workflow_run": 53022052969,
+  "method_note": "First harness used an in-process Python baseline; subsequent harness runs Python as a separate process."
+}

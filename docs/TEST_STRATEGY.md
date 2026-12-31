@@ -21,7 +21,9 @@ disconnect is independently validated locally with Python; The first candidate p
 CI runs format, lint, test and Python checks independently after setup, so a failed
 format check does not hide compile/test results; any failed check still fails the job.
 
-## Network runtime candidate
+## Network runtime increment
 Add bounded retry/backoff, Retry-After delay, cancellation during backoff, adaptive policy and lease-window unit tests, real HTTP adaptive and batch exact-byte tests and batch CLI. CI builds a release binary and runs the synthetic verified loopback benchmark on Linux; aria2 optional, IDM not available by default. No speed claims based on one loopback run.
 
 Follow-up measures live adapter operations under global and per-origin caps using two actual loopback origins; tests rejection of changed identity after reconnect. Benchmark records optional GNU time peak RSS and CPU in addition to verified wall time.
+
+CI 53022445529 on corrected code 3483621: all Linux/Windows format, Clippy, Rust (68/67 registered) and Python (8 each) checks passed; macOS format/Clippy passed, Rust tests pending at last check. Both platforms passed measured live connection caps and source-change rejection. Release benchmark completed successfully on Linux; raw data in benchmarks/results/.
