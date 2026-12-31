@@ -15,3 +15,8 @@
 - Add isolated HTTP adapter with strict response validation, scoped ETag tokens, sequential stream, timeouts and cancellation checks.
 - Add real concurrent HTTP range and negative integration tests.
 - Local validation: 39 Rust + 7 Python tests; no full disk downloader or release yet.
+
+## Unreleased — v0.2 durable storage increment
+- Add isolated SQLite checkpoint and file storage adapter with exclusive locks, persisted epochs and checked leases.
+- Add crash/reopen coverage and verified no-overwrite publication.
+- Prior local storage suite: 11 registered tests; new hosted CI pending. Full HTTP-to-disk integration is still open.

@@ -24,3 +24,6 @@ See [ADR-002](adr/002-ranged-planning-and-config.md): deterministic bounded leas
 
 ## v0.2 transport
 See [ADR-003](adr/003-http-adapter.md): isolated Reqwest/Rustls adapter, strict range and representation checks, explicit sequential stream, scoped ETag tokens, no automatic redirect/retry. Storage and full engine composition still pending.
+
+## v0.2 durable storage
+See [ADR-004](adr/004-storage.md): bundled SQLite and per-task OS file locking, persisted session epochs, data-before-metadata sync ordering and no-clobber independent publication. Storage is synchronous internally and must be dispatched off the async runtime. Full finalization and unknown-length sequential persistence remain open.

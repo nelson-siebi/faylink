@@ -1,0 +1,18 @@
+[package]
+name = "faylink-storage"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+faylink-domain = { path = "../domain" }
+faylink-contracts = { path = "../contracts" }
+rusqlite = { version = "0.44", features = ["bundled"] }
+sha2 = "0.10"
+tempfile = "3"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints]
+workspace = true

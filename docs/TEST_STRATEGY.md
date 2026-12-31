@@ -7,3 +7,6 @@ Run the commands in README. The fixture can be launched manually with `python te
 
 ## v0.2 HTTP
 39 Rust tests and 7 Python self-tests passed locally, including seven real HTTP adapter tests with the deterministic loopback fixture. TLS/HTTP2 and disk/crash integration are pending. Run cargo test -p faylink-protocol-http --locked (requires Python 3).
+
+## v0.2 storage
+11 registered storage tests passed in the prior local Linux environment (one subprocess helper), covering concurrent exact writes, stale/overlapping ranges, checkpoint coverage, lock/source checks, empty files, digest mismatch, symlink rejection, and abrupt child-process exit/restart. This is not a physical power-cut test. Fresh CI is required after portability changes. Next: disk-full, interrupted initialization, publication crash window, and real HTTP-to-disk recovery across processes.

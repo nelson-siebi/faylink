@@ -85,11 +85,13 @@ pub trait ProtocolAdapter: Send + Sync {
 }
 
 /// Storage must reject stale generations and out-of-range writes; acknowledge
-/// durability only after data sync. Single owner per range is an engine invariant.
+/// durability only after data sync. Epoch identifies the persisted session;
+/// generation identifies its lease. Single owner per range is an engine invariant.
 pub trait StorageBackend: Send + Sync {
     fn write<'a>(
         &'a self,
         task: TaskId,
+        epoch: u64,
         generation: u64,
         range: SegmentRange,
         bytes: &'a [u8],

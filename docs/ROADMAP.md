@@ -1,6 +1,6 @@
 # Roadmap
 
-v0.2 first increment: strict HTTP adapter implemented and tested with real loopback traffic. v0.1 foundations exist; first hosted CI passed, second pending at last check. v0.2 storage, recovery, orchestration and CLI remain open. No release tag yet.
+v0.2 increments: strict HTTP adapter and separate durable storage implemented. HTTP CI succeeded on Linux and Windows, macOS was cancelled. Storage cross-platform CI, composition, full recovery and CLI remain open. No release tag yet.
 
 | Version | Scope | Exit criteria |
 |---|---|---|

@@ -26,6 +26,7 @@ pub enum DownloadError {
     InvalidResponse,
     RangeUnsupported,
     RedirectUnsupported,
+    StorageFailure,
 }
 
 impl std::fmt::Display for DownloadError {

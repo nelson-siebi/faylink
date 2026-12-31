@@ -8,11 +8,21 @@
 - First v0.1 CI passed Windows/Linux/macOS; second v0.1 run 52976068313 was queued at last check; latest v0.2 hosted CI pending.
 - V1/V2 specification and Apache-2.0 LICENSE preserved. Faylink remains provisional.
 
+## 2026-12-31 — v0.2 durable storage increment
+- Added seventh crate: storage, isolated from HTTP and the pure core.
+- Exclusive per-task OS lock; persisted monotonically increasing session epoch; bounded, non-overlapping worker leases; checked positional writes.
+- SQLite FULL synchronous rollback-journal checkpoints after payload sync; only committed ranges are trusted after restart. Stored source-token digest and exact total size must match caller-supplied identity.
+- SHA-256 verification (optional expected digest), independent temporary-file copy and no-clobber publication; incomplete data cannot publish. See ADR-004.
+- Previous local Linux storage test run passed 11 registered tests (including one subprocess helper). Python fixture tests rerun: 7 passed. Fresh Rust workspace validation after portability edits is pending hosted CI because the resumed local environment no longer contains Cargo.
+- HTTP CI run 52977245576: Linux and Windows successful, macOS cancelled (overall failure). Second v0.1 CI run 52976068313 had the same outcome. Do not treat either as full cross-platform validation.
+
 ## Next steps
-1. Implement storage adapter: positional writes, ownership and persisted session epochs, sync/checkpoint ordering, recovery and safe finalization. Add crash and fault-injection tests.
+1. Verify storage CI and fix any failures; add disk-full, interrupted initialization and finalization recovery tests.
 2. Compose transport, planner, coordinator and storage with a minimal CLI; implement sequential fallback at coordinator level and bounded concurrency across tasks.
 3. Add retry/backoff with Retry-After, explicit cancellation/failure transitions, redirect and source-refresh policy, HTTPS/HTTP2 integration testing, dependency audit/MSRV.
 4. Only mark v0.2 completed when actual disk downloads, fallback, integrity and durable recovery are validated.
 
 ## Known limits
-No disk-writing download engine, persistent checkpoints, worker runtime, global scheduler, network controller, production CLI/API or UI. HTTP adapter supports only explicitly authorized local use; do not expose it as a remote gateway without SSRF protections. TLS configured but not integration-tested. Redirects, proxies and credential forwarding disabled/unsupported. Cancellation remains cooperative. Lease IDs are scoped to one task session, not process restarts; application must prevent duplicate active sessions. The planner only redistributes stopped/unleased tails. Durable progress acknowledgments still require external persistence. No benchmarks or security audit.
+Storage exists independently; no composed disk-writing engine, worker runtime, global scheduler, network controller, production CLI/API or UI. HTTP adapter supports only explicitly authorized local use; do not expose it as a remote gateway without SSRF protections. TLS configured but not integration-tested. Redirects, proxies and credential forwarding disabled/unsupported. Cancellation remains cooperative. Planner lease IDs are task-session scoped; storage adds persisted epochs and an exclusive OS lock. Integration must bind both correctly. The planner only redistributes stopped/unleased tails. Durable progress acknowledgments still require external persistence. No benchmarks or security audit.
+
+Storage limits: known-size strong-validator transfers only; blocking serialized I/O, trusted local paths only, no automatic repair of interrupted initial creation, no DB-to-final-file atomic transaction, no physical power-loss tests, and directory syncing is Unix-only. Publication requires extra disk space.
