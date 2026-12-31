@@ -21,3 +21,6 @@ See [ADR-001](adr/001-modular-foundations.md). Start with standard-library-only 
 
 ## Second increment
 See [ADR-002](adr/002-ranged-planning-and-config.md): deterministic bounded leases, task-scoped coordination and strict versioned TOML via Serde. Standard-library-only domain/planner; config dependencies locked. Adapter durability and global scheduling remain open.
+
+## v0.2 transport
+See [ADR-003](adr/003-http-adapter.md): isolated Reqwest/Rustls adapter, strict range and representation checks, explicit sequential stream, scoped ETag tokens, no automatic redirect/retry. Storage and full engine composition still pending.

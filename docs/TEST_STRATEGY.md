@@ -4,3 +4,6 @@ Second increment: 30 Rust tests and 7 Python fixture self-tests passed locally o
 
 
 Run the commands in README. The fixture can be launched manually with `python tests/fixtures/http_server.py --port 0`; it prints the loopback URL. Endpoints: /file, /no-range, /changed, /truncate and /bad-range. It is a test-only origin, not a production HTTP service.
+
+## v0.2 HTTP
+39 Rust tests and 7 Python self-tests passed locally, including seven real HTTP adapter tests with the deterministic loopback fixture. TLS/HTTP2 and disk/crash integration are pending. Run cargo test -p faylink-protocol-http --locked (requires Python 3).

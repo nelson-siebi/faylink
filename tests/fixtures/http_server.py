@@ -3,6 +3,7 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
 import socket
+import time
 from urllib.parse import urlsplit
 
 DATA = bytes(range(256)) * 32
@@ -21,16 +22,30 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
     def respond(self, send_body):
         path = urlsplit(self.path).path
-        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range"}:
+        if path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/file")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path == "/slow":
+            time.sleep(0.4)
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown"}:
             self.send_error(404)
             return
-        data = DATA[::-1] if path == "/changed" else DATA
-        etag = '"fixture-v2"' if path == "/changed" else ETAG
         requested = self.headers.get("Range")
+        changed = path == "/changed" or (path == "/change-after-probe" and requested != "bytes=0-0")
+        data = b"" if path == "/empty" else DATA[::-1] if changed else DATA
+        etag = '"fixture-v2"' if changed else 'W/"fixture-v1"' if path == "/weak" else ETAG
+        ignore = path in {"/no-range", "/unknown"} or (path == "/ignore-after-probe" and requested != "bytes=0-0")
         validator = self.headers.get("If-Range")
         status = 200
         bounds = None
-        if requested and path != "/no-range" and (validator is None or validator == etag):
+        if requested and not ignore and (validator is None or validator == etag):
             match = RANGE.fullmatch(requested)
             if not match:
                 self.send_error(400)
@@ -48,20 +63,21 @@ class FixtureHandler(BaseHTTPRequestHandler):
         body = data if bounds is None else data[bounds[0]:bounds[1] + 1]
         self.send_response(status)
         self.send_header("ETag", etag)
-        self.send_header("Accept-Ranges", "none" if path == "/no-range" else "bytes")
+        self.send_header("Accept-Ranges", "none" if ignore else "bytes")
         self.send_header("Content-Type", "application/octet-stream")
-        self.send_header("Content-Length", str(len(body)))
+        if path != "/unknown":
+            self.send_header("Content-Length", str(len(body)))
         if bounds:
             start, end = bounds
-            if path == "/bad-range":
+            if path == "/bad-range" or (path == "/bad-after-probe" and requested != "bytes=0-0"):
                 start += 1
             self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
-        if path == "/truncate":
+        if path in {"/truncate", "/unknown"}:
             self.send_header("Connection", "close")
         self.end_headers()
         if send_body:
             self.wfile.write(body[:len(body)//2] if path == "/truncate" else body)
-        if path == "/truncate":
+        if path in {"/truncate", "/unknown"}:
             self.close_connection = True
             try:
                 self.connection.shutdown(socket.SHUT_WR)

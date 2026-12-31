@@ -1,0 +1,18 @@
+[package]
+name = "faylink-protocol-http"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+faylink-domain = { path = "../domain" }
+faylink-contracts = { path = "../contracts" }
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "http2"] }
+sha2 = "0.10"
+bytes = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

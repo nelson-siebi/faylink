@@ -10,3 +10,8 @@
 - Add bounded segment planner and ranged transfer coordinator.
 - Add strict versioned TOML policy and task metadata.
 - Local validation: 30 Rust + 7 Python tests passed; build, formatting and Clippy passed. First increment hosted CI succeeded; latest CI pending.
+
+## Unreleased — v0.2 HTTP transport increment
+- Add isolated HTTP adapter with strict response validation, scoped ETag tokens, sequential stream, timeouts and cancellation checks.
+- Add real concurrent HTTP range and negative integration tests.
+- Local validation: 39 Rust + 7 Python tests; no full disk downloader or release yet.

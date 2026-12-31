@@ -24,6 +24,8 @@ pub enum DownloadError {
     UnsupportedProtocol,
     Cancelled,
     InvalidResponse,
+    RangeUnsupported,
+    RedirectUnsupported,
 }
 
 impl std::fmt::Display for DownloadError {

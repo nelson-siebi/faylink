@@ -1,0 +1,258 @@
+//! HTTP adapter for explicitly authorized local downloads.
+//! Redirects, proxies, authentication and remote-worker SSRF policy are not implemented.
+mod headers;
+mod stream;
+
+use faylink_contracts::{
+    ByteStream, Cancellation, PortFuture, ProtocolAdapter, SourceMetadata, SourceRef,
+    TransferRequest,
+};
+use faylink_domain::DownloadError;
+use headers::{
+    content_length, content_range, identity_encoding, identity_token, strong_etag, token_etag,
+    unique,
+};
+use reqwest::{
+    header::{ACCEPT_ENCODING, CONTENT_RANGE, IF_MATCH, IF_RANGE, RANGE},
+    Client, Response, StatusCode, Url,
+};
+use std::time::Duration;
+use stream::HttpStream;
+
+#[derive(Debug, Clone, Copy)]
+pub struct HttpPolicy {
+    pub connect_timeout: Duration,
+    pub idle_timeout: Duration,
+}
+
+impl Default for HttpPolicy {
+    fn default() -> Self {
+        Self {
+            connect_timeout: Duration::from_secs(15),
+            idle_timeout: Duration::from_secs(30),
+        }
+    }
+}
+
+pub struct HttpAdapter {
+    client: Client,
+}
+
+impl HttpAdapter {
+    pub fn new(policy: HttpPolicy) -> Result<Self, DownloadError> {
+        if policy.connect_timeout.is_zero() || policy.idle_timeout.is_zero() {
+            return Err(DownloadError::InvalidResponse);
+        }
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .retry(reqwest::retry::never())
+            .connect_timeout(policy.connect_timeout)
+            .read_timeout(policy.idle_timeout)
+            .build()
+            .map_err(|_| DownloadError::InvalidResponse)?;
+        Ok(Self { client })
+    }
+
+    async fn send(
+        &self,
+        request: reqwest::RequestBuilder,
+        cancel: &Cancellation,
+    ) -> Result<Response, DownloadError> {
+        cancel.check()?;
+        let response = request
+            .send()
+            .await
+            .map_err(|_| DownloadError::TransientNetwork)?;
+        cancel.check()?;
+        Ok(response)
+    }
+
+    async fn probe_inner(
+        &self,
+        source: &SourceRef,
+        cancel: &Cancellation,
+    ) -> Result<SourceMetadata, DownloadError> {
+        let url = source_url(source)?;
+        // HEAD and Accept-Ranges are not evidence of actual range support.
+        let response = self
+            .send(
+                self.client
+                    .get(url.clone())
+                    .header(ACCEPT_ENCODING, "identity")
+                    .header(RANGE, "bytes=0-0"),
+                cancel,
+            )
+            .await?;
+        match response.status() {
+            StatusCode::PARTIAL_CONTENT => {
+                identity_encoding(response.headers())?;
+                let (start, end, total) = content_range(response.headers())?;
+                if start != 0
+                    || end != 0
+                    || content_length(response.headers())?.is_some_and(|n| n != 1)
+                {
+                    return Err(DownloadError::InvalidResponse);
+                }
+                let etag = strong_etag(response.headers())?;
+                let validator = etag.map(|tag| identity_token(&url, Some(total), tag));
+                let mut stream = HttpStream::new(response, Some(1));
+                let mut byte = [0];
+                if stream.read(&mut byte, cancel).await? != 1
+                    || stream.read(&mut byte, cancel).await? != 0
+                {
+                    return Err(DownloadError::InvalidResponse);
+                }
+                Ok(SourceMetadata {
+                    byte_len: Some(total),
+                    range_supported: true,
+                    strong_validator: validator,
+                })
+            }
+            StatusCode::OK => {
+                identity_encoding(response.headers())?;
+                if unique(response.headers(), CONTENT_RANGE)?.is_some() {
+                    return Err(DownloadError::InvalidResponse);
+                }
+                let size = content_length(response.headers())?;
+                let validator =
+                    strong_etag(response.headers())?.map(|tag| identity_token(&url, size, tag));
+                // A fresh sequential request must begin at offset zero; never reuse this body.
+                Ok(SourceMetadata {
+                    byte_len: size,
+                    range_supported: false,
+                    strong_validator: validator,
+                })
+            }
+            StatusCode::RANGE_NOT_SATISFIABLE => {
+                if unique(response.headers(), CONTENT_RANGE)? == Some("bytes */0") {
+                    return Ok(SourceMetadata {
+                        byte_len: Some(0),
+                        range_supported: false,
+                        strong_validator: None,
+                    });
+                }
+                Err(DownloadError::InvalidResponse)
+            }
+            status => Err(status_error(status)),
+        }
+    }
+
+    async fn open_inner(
+        &self,
+        request: TransferRequest<'_>,
+        cancel: &Cancellation,
+    ) -> Result<Box<dyn ByteStream>, DownloadError> {
+        let url = source_url(request.source)?;
+        let mut builder = self
+            .client
+            .get(url.clone())
+            .header(ACCEPT_ENCODING, "identity");
+        if let Some(range) = request.range {
+            let expected = request
+                .expected_validator
+                .ok_or(DownloadError::SourceChanged)?;
+            let tag = token_etag(&url, expected)?;
+            let (start, end) = range.http_bounds();
+            builder = builder
+                .header(RANGE, format!("bytes={start}-{end}"))
+                .header(IF_RANGE, tag);
+        } else if let Some(expected) = request.expected_validator {
+            builder = builder.header(IF_MATCH, token_etag(&url, expected)?);
+        }
+        let response = self.send(builder, cancel).await?;
+        let size = match (request.range, response.status()) {
+            (Some(range), StatusCode::PARTIAL_CONTENT) => {
+                identity_encoding(response.headers())?;
+                let (start, end, total) = content_range(response.headers())?;
+                if (start, end) != range.http_bounds()
+                    || content_length(response.headers())?.is_some_and(|n| n != range.byte_len())
+                {
+                    return Err(DownloadError::InvalidResponse);
+                }
+                let etag = strong_etag(response.headers())?.ok_or(DownloadError::SourceChanged)?;
+                if request.expected_validator
+                    != Some(identity_token(&url, Some(total), etag).as_str())
+                {
+                    return Err(DownloadError::SourceChanged);
+                }
+                Some(range.byte_len())
+            }
+            (Some(_), StatusCode::OK) => {
+                // Never treat a full body as the requested partial range.
+                // The caller must explicitly re-probe and choose a new sequential transfer.
+                let tag = strong_etag(response.headers())?;
+                let size = content_length(response.headers())?;
+                if tag.map(|t| identity_token(&url, size, t)).as_deref()
+                    != request.expected_validator
+                {
+                    return Err(DownloadError::SourceChanged);
+                }
+                return Err(DownloadError::RangeUnsupported);
+            }
+            (Some(_), StatusCode::RANGE_NOT_SATISFIABLE) => {
+                return Err(DownloadError::SourceChanged)
+            }
+            (None, StatusCode::OK) => {
+                identity_encoding(response.headers())?;
+                if unique(response.headers(), CONTENT_RANGE)?.is_some() {
+                    return Err(DownloadError::InvalidResponse);
+                }
+                let size = content_length(response.headers())?;
+                if let Some(expected) = request.expected_validator {
+                    let tag =
+                        strong_etag(response.headers())?.ok_or(DownloadError::SourceChanged)?;
+                    if identity_token(&url, size, tag) != expected {
+                        return Err(DownloadError::SourceChanged);
+                    }
+                }
+                size
+            }
+            (_, status) => return Err(status_error(status)),
+        };
+        Ok(Box::new(HttpStream::new(response, size)))
+    }
+}
+
+impl ProtocolAdapter for HttpAdapter {
+    fn probe<'a>(
+        &'a self,
+        source: &'a SourceRef,
+        cancel: &'a Cancellation,
+    ) -> PortFuture<'a, SourceMetadata> {
+        Box::pin(self.probe_inner(source, cancel))
+    }
+
+    fn open<'a>(
+        &'a self,
+        request: TransferRequest<'a>,
+        cancel: &'a Cancellation,
+    ) -> PortFuture<'a, Box<dyn ByteStream>> {
+        Box::pin(self.open_inner(request, cancel))
+    }
+}
+
+fn source_url(source: &SourceRef) -> Result<Url, DownloadError> {
+    let mut url =
+        Url::parse(source.expose_to_adapter()).map_err(|_| DownloadError::SourceUnavailable)?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(DownloadError::UnsupportedProtocol);
+    }
+    if url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+        return Err(DownloadError::Permission);
+    }
+    url.set_fragment(None);
+    Ok(url)
+}
+
+fn status_error(status: StatusCode) -> DownloadError {
+    match status.as_u16() {
+        300..=399 => DownloadError::RedirectUnsupported,
+        401 | 407 => DownloadError::AuthenticationRequired,
+        403 => DownloadError::Permission,
+        404 | 410 => DownloadError::SourceUnavailable,
+        412 => DownloadError::SourceChanged,
+        408 | 429 | 500..=599 => DownloadError::TransientNetwork,
+        _ => DownloadError::InvalidResponse,
+    }
+}

@@ -2,7 +2,7 @@
 
 Universal adaptive download engine — a Nelsius project, independent and local-first.
 
-**Status:** v0.1 foundations in progress. Faylink is a provisional brand. The repository contains an Apache-2.0 LICENSE.
+**Status:** v0.2 HTTP transport in progress. Faylink is a provisional brand. The repository contains an Apache-2.0 LICENSE.
 
 ## Start here
 - [AI and contributor instructions](AGENTS.md)
@@ -28,6 +28,8 @@ cargo test --workspace --locked
 python -m unittest discover -s tests/fixtures -v
 ```
 
-Current crates: `faylink-domain` (ranges, metadata and lifecycle), `faylink-contracts` (runtime-independent ports), `faylink-config` (versioned TOML policy), `faylink-segment` (bounded range leases), `faylink-engine` (pure coordination). No real network downloader yet.
+Current crates: `faylink-domain` (ranges, metadata and lifecycle), `faylink-contracts` (runtime-independent ports), `faylink-config` (versioned TOML policy), `faylink-segment` (bounded range leases), `faylink-engine` (pure coordination). The new `faylink-protocol-http` crate implements real HTTP transport. No complete disk downloader yet.
 
 Configuration: see [defaults.toml](crates/config/defaults.toml); schema v1 rejects unknown keys and invalid values. See [ADR-002](docs/adr/002-ranged-planning-and-config.md) for planner invariants and limitations.
+
+HTTP tests launch the Python 3 loopback fixture from Cargo. Run `cargo test -p faylink-protocol-http --locked` to verify the transport. See [ADR-003](docs/adr/003-http-adapter.md).

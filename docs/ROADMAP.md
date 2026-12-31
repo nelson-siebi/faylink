@@ -1,6 +1,6 @@
 # Roadmap
 
-v0.1 second increment: workspace, domain, contracts, versioned configuration, range planner and pure coordinator implemented and tested locally (30 Rust + 7 Python tests). First increment hosted CI passed; latest CI pending. Next: actual HTTP/storage adapters and integration tests for v0.2. No release tag yet.
+v0.2 first increment: strict HTTP adapter implemented and tested with real loopback traffic. v0.1 foundations exist; first hosted CI passed, second pending at last check. v0.2 storage, recovery, orchestration and CLI remain open. No release tag yet.
 
 | Version | Scope | Exit criteria |
 |---|---|---|
