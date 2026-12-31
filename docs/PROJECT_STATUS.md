@@ -1,14 +1,17 @@
 # Faylink — Project status
 
-Faylink is the provisional name of the independent universal adaptive download engine developed by Nelsius.
+## 2026-12-31 — v0.1 foundations, first increment
+- Preserved V1 and V2 specifications and existing Apache-2.0 LICENSE. Faylink remains a provisional brand.
+- Added Cargo workspace (domain, contracts, config), lockfile, state machine, half-open ranges, typed errors, cancellation and object-safe adapter ports.
+- Added a loopback-only deterministic HTTP fixture and seven fixture self-tests. No HTTP client or download engine yet.
+- Added CI workflow for Linux, Windows and macOS; remote execution is not yet verified.
+- Local Linux validation with Rust 1.101.0: build, rustfmt check, Clippy with warnings denied, 12 Rust unit tests and 7 Python fixture tests passed. These are foundation tests, not downloader performance tests.
 
-## Current state
-- Architecture V2 defined in the existing Markdown specification; full V1 and V2 imported.
-- Repository created; documentation baseline published (AGENTS.md, ROADMAP, DECISIONS, TEST_STRATEGY, HANDOFF). Implementation not started.
-- License and final brand pending.
+## Next steps
+1. Verify CI on actual hosted runners and establish MSRV; pin CI dependencies before release.
+2. Add versioned config loading, domain source/destination/priority metadata, and refine checkpoint ownership and cancellation interfaces.
+3. Add segment planner, deterministic engine orchestration tests and adapter integration with the fixture.
+4. v0.2: HTTP client with range validation, bounded streaming, file storage, durable checkpoints, crash recovery. Do not claim completion until integration and fault injection pass.
 
-## Next milestone: v0.1
-Establish a Rust workspace, domain and contracts, configuration, automated tests, CI and architecture decision records. Keep the engine independent of UI, SQLite, FFmpeg and external Nelsius services. Use bounded streaming, explicit adapters and versioned contracts. Do not claim performance without benchmarks.
-
-## Roadmap
-v0.2 HTTP engine and durable recovery; v0.3 adaptive network controller; v0.4 daemon/API; v0.5 desktop; v0.6 browser integration; v0.7 media/plugins; v0.8 mobile/remote; v0.9 stabilization; v1.0 stable release.
+## Known limits
+No persistence, worker orchestration, network control, desktop/mobile UI, production API, or benchmarks. Current cancellation is a cooperative flag, not a wake-up mechanism. SourceRef is opaque, not a URL validator or secret vault. The fixture simulates a changed source via a separate endpoint. Security and OS durability are not validated.

@@ -8,10 +8,13 @@
 - Adaptive network policies, not fixed connection counts; token bucket alone cannot guarantee elimination of bufferbloat.
 - Durable checkpoints, validated HTTP ranges and source identity; bounded streaming and safe file paths.
 - No DRM circumvention; least-privilege credential handling.
-- Faylink is provisional; license and trademark clearance pending.
+- Faylink is provisional; trademark clearance pending. Existing repository LICENSE is Apache-2.0 and is preserved.
 
 ## Proposed implementation choices (validate before locking)
 Reqwest/Hyper, Rustls, SQLite adapter, Tauri 2/Svelte, TypeScript WebExtensions, UniFFI, FFmpeg subprocess, tracing, Toxiproxy, GitHub Actions. HTTP/3 and WASM plugin isolation require experiments.
 
 ## Open decisions
-MSRV, exact crate versions, API schema, IPC transport, checkpoint durability policy, numerical performance budgets, licensing and distribution. Record rationale, alternatives and evidence for each decision before implementation.
+MSRV, exact crate versions, API schema, IPC transport, checkpoint durability policy, numerical performance budgets, dependency licensing and distribution. Record rationale, alternatives and evidence for each decision before implementation.
+
+## 2026-12-31 implementation notes
+See [ADR-001](adr/001-modular-foundations.md). Start with standard-library-only foundation crates and object-safe boxed futures; choose concrete runtime and adapters only when building the actual engine. Do not treat port signatures as stable SDK contracts.

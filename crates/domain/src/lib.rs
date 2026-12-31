@@ -1,0 +1,33 @@
+//! Pure domain types. No runtime, database or transport dependency.
+mod range;
+mod task;
+
+pub use range::SegmentRange;
+pub use task::{Task, TaskId, TaskState};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadError {
+    InvalidRange,
+    IllegalTransition,
+    RevisionExhausted,
+    InvalidId,
+    TransientNetwork,
+    SourceChanged,
+    AuthenticationRequired,
+    SourceUnavailable,
+    Quota,
+    DiskFull,
+    Permission,
+    Integrity,
+    UnsupportedProtocol,
+    Cancelled,
+    InvalidResponse,
+}
+
+impl std::fmt::Display for DownloadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for DownloadError {}

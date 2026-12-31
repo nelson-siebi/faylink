@@ -1,6 +1,6 @@
 # Roadmap
 
-All milestones below are planned, not implemented.
+v0.1 is in progress: the first workspace/domain/contracts/config increment and fixture self-tests pass locally. Remaining milestones are planned; hosted CI and v0.1 exit criteria are not yet verified.
 
 | Version | Scope | Exit criteria |
 |---|---|---|

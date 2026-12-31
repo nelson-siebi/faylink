@@ -1,0 +1,11 @@
+[package]
+name = "faylink-contracts"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+faylink-domain = { path = "../domain" }
