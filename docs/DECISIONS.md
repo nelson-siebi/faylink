@@ -36,3 +36,6 @@ See [ADR-006](adr/006-retry-scheduler-adaptive.md): bounded retries, conservativ
 
 ## Shared bandwidth and persistent queue
 See [ADR-007](adr/007-persistent-queue-and-bandwidth.md): bounded application pacing and durable batch status without raw URL persistence.
+
+## Progress observation
+See [ADR-008](adr/008-progress-events.md): optional bounded, nonblocking local events with explicit lag and durable/temporary byte distinction.

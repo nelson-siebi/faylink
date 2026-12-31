@@ -689,3 +689,81 @@ async fn batch_priorities_are_stable_with_results_in_manifest_order() {
     .map(|path| format!("{}{path}", f.base));
     assert_eq!(probes.lock().unwrap().as_slice(), ordered.as_slice());
 }
+
+#[tokio::test]
+async fn progress_distinguishes_durable_ranges_and_sequential_bytes() {
+    use faylink_runtime::{ProgressBus, ProgressPhase};
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let bus = ProgressBus::new(64).unwrap();
+    let mut receiver = bus.subscribe();
+    let mut runtime = runtime(2).with_progress(bus);
+    for (id, path, mode) in [
+        (1, "/file", TransferMode::Ranged),
+        (2, "/unknown", TransferMode::Sequential),
+    ] {
+        let job = f.job(root.path(), path, id);
+        let report = runtime
+            .download(&job, &Cancellation::default())
+            .await
+            .unwrap();
+        let mut events = Vec::new();
+        while let Ok(event) = receiver.try_recv() {
+            events.push(event);
+        }
+        assert!(events
+            .iter()
+            .all(|e| e.task == job.spec.id && e.attempt == 1));
+        assert_eq!(events[0].phase, ProgressPhase::Probing);
+        let verifying = events
+            .iter()
+            .find(|e| e.phase == ProgressPhase::Verifying)
+            .unwrap();
+        assert_eq!(verifying.mode, Some(mode));
+        assert_eq!(verifying.bytes, report.bytes);
+        if mode == TransferMode::Ranged {
+            assert_eq!(verifying.durable_bytes, Some(report.bytes));
+        } else {
+            assert_eq!(verifying.durable_bytes, None);
+            assert_eq!(verifying.total, None);
+        }
+        let terminal = events.last().unwrap();
+        assert_eq!(terminal.phase, ProgressPhase::Completed);
+        assert_eq!(terminal.total, Some(report.bytes));
+        assert_eq!(terminal.durable_bytes, Some(report.bytes));
+    }
+}
+
+#[tokio::test]
+async fn progress_reports_retry_and_cancel_without_blocking() {
+    use faylink_runtime::{ProgressBus, ProgressPhase};
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let bus = ProgressBus::new(64).unwrap();
+    let mut receiver = bus.subscribe();
+    let job = f.job(root.path(), "/retry-once", 1);
+    let mut runtime = runtime(1)
+        .with_retry_policy(RetryPolicy::default())
+        .with_progress(bus);
+    assert!(runtime
+        .download(&job, &Cancellation::default())
+        .await
+        .is_ok());
+    let mut events = Vec::new();
+    while let Ok(event) = receiver.try_recv() {
+        events.push(event);
+    }
+    assert!(events
+        .iter()
+        .any(|e| e.phase == ProgressPhase::RetryWaiting && e.attempt == 1));
+    assert!(events
+        .iter()
+        .any(|e| e.phase == ProgressPhase::Probing && e.attempt == 2));
+    assert_eq!(events.last().unwrap().phase, ProgressPhase::Completed);
+    let cancel = Cancellation::default();
+    cancel.cancel();
+    let job = f.job(root.path(), "/file", 2);
+    assert!(runtime.download(&job, &cancel).await.is_err());
+    assert_eq!(receiver.try_recv().unwrap().phase, ProgressPhase::Probing);
+    assert_eq!(receiver.try_recv().unwrap().phase, ProgressPhase::Cancelled);
+}

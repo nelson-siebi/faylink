@@ -1,5 +1,8 @@
 //! Fresh single-stream downloads for sources that cannot safely resume ranges.
-use crate::{blocking, DownloadJob, DownloadReport, Runtime, RuntimeError, TransferMode};
+use crate::{
+    blocking, progress::Reporter, DownloadJob, DownloadReport, ProgressPhase, Runtime, RuntimeError,
+    TransferMode,
+};
 use faylink_contracts::{Cancellation, SourceMetadata, TransferRequest};
 use faylink_domain::DownloadError;
 use faylink_storage::StorageError;
@@ -16,7 +19,9 @@ pub(super) async fn download(
     job: &DownloadJob,
     meta: &SourceMetadata,
     cancel: &Cancellation,
+    reporter: &Reporter,
 ) -> Result<DownloadReport, RuntimeError> {
+    reporter.transferring(TransferMode::Sequential, meta.byte_len, 0);
     let destination = job.destination.clone();
     let mut temp = blocking(move || {
         let parent = destination.parent().ok_or(DownloadError::Permission)?;
@@ -69,10 +74,12 @@ pub(super) async fn download(
             Ok(temp)
         })
         .await?;
+        reporter.advance(count as u64);
     }
     if meta.byte_len.is_some_and(|expected| total != expected) {
         return Err(DownloadError::InvalidResponse.into());
     }
+    reporter.phase(ProgressPhase::Verifying);
     let sha256: [u8; 32] = hash.finalize().into();
     if job
         .spec

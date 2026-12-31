@@ -1,7 +1,8 @@
 use crate::{
     blocking,
     policy::{prefer_error, AdaptiveController},
-    DownloadJob, DownloadReport, Runtime, RuntimeError, TransferMode,
+    progress::Reporter,
+    DownloadJob, DownloadReport, ProgressPhase, Runtime, RuntimeError, TransferMode,
 };
 use faylink_contracts::{Cancellation, SourceMetadata, TransferRequest};
 use faylink_domain::{DownloadError, SegmentRange, TaskState};
@@ -16,6 +17,7 @@ pub(super) async fn download(
     meta: &SourceMetadata,
     cancel: &Cancellation,
     controller: &mut AdaptiveController,
+    reporter: &Reporter,
 ) -> Result<DownloadReport, RuntimeError> {
     let total = meta.byte_len.ok_or(DownloadError::InvalidResponse)?;
     let validator = meta
@@ -40,6 +42,7 @@ pub(super) async fn download(
         strong_validator: Some(validator.clone()),
     })?;
     let resumed_bytes = session.durable_bytes();
+    reporter.transferring(TransferMode::Ranged, Some(total), resumed_bytes);
     let context = Arc::new(WorkerContext {
         adapter: Arc::clone(&runtime.adapter),
         source: Arc::clone(&job.source),
@@ -49,6 +52,7 @@ pub(super) async fn download(
         buffer_bytes: runtime.config.buffer_bytes() as usize,
         checkpoint_bytes: runtime.checkpoint_bytes,
         bandwidth: runtime.bandwidth.clone(),
+        reporter: reporter.clone(),
         // Serialize read-modify-commit of the shared range set; file I/O runs
         // in the blocking pool, not on asynchronous networking threads.
         checkpoint_gate: Mutex::new(()),
@@ -126,6 +130,7 @@ pub(super) async fn download(
         controller.observe(wave_size, started.elapsed(), wave_workers);
     }
     session.begin_verification()?;
+    reporter.phase(ProgressPhase::Verifying);
     cancel.check()?;
     let destination = job.destination.clone();
     let expected = job.spec.expected_sha256;
@@ -166,6 +171,7 @@ struct WorkerContext {
     checkpoint_bytes: usize,
     bandwidth: Option<Arc<crate::bandwidth::Bandwidth>>,
     checkpoint_gate: Mutex<()>,
+    reporter: Reporter,
     cancel: Cancellation,
     stop: Cancellation,
 }
@@ -256,6 +262,7 @@ impl WorkerContext {
         cp.state = TaskState::Downloading;
         cp.durable_ranges.push(range);
         self.storage.commit_checkpoint(&cp)?;
+        self.reporter.advance(range.byte_len());
         Ok(())
     }
 }

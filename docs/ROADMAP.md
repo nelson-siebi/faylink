@@ -20,3 +20,5 @@ Benchmark against IDM, aria2, FDM and native browsers under identical controlled
 Network-runtime increment: bounded retry, batch worker reservation, adaptive wave controller, checkpoint batching and synthetic benchmark harness implemented; hosted Linux/Windows/macOS validation passed (53022445529). v0.3 is not complete: actual WAN throughput, latency, resource and stability evidence remains required.
 
 2027-01-01: shared bandwidth, dispatch priorities, persistent finite queue and 2 GiB interrupted transfer scenario implemented as a candidate. Validate CI before promotion; daemon/IPC and dynamic priorities remain open.
+
+Progress increment: ADR-008 implements a local bounded subscription API, attempt and transfer phases, and durable/temporary byte distinction. Hosted validation pending; next add per-origin cooldown, disk fault tests, and an asynchronous command/control boundary.

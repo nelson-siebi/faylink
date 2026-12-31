@@ -51,3 +51,8 @@ The preceding disk-writing engine, CLI, batch scheduler and adaptive controller 
 Storage limits: known-size strong-validator transfers only; blocking serialized I/O, trusted local paths only, no automatic repair of interrupted initial creation, no DB-to-final-file atomic transaction, no physical power-loss tests, and directory syncing is Unix-only. Publication requires extra disk space.
 
 Runtime limits: checkpoint batching, bounded retries and global/per-origin limits within a single scheduler. No resumable sequential path, progress UI, graceful CLI signal handler, cross-process scheduler. The candidate adds a shared application-read rate cap, not a wire-level or system-wide limiter. No atomic DB Completed/final-file protocol; verified partials remain until a future cleanup policy.
+
+## 2027-01-01 — progress event candidate
+- Previous queue commit 5a76a2b: CI 53058079754 green Linux and Windows (format, Clippy, tests, release stress on Linux); macOS still running at last check.
+- ADR-008: per-task bounded progress observation, attempt/phase transitions, durable ranged checkpoints versus temporary sequential data, coalesced updates. Unit and real HTTP tests added for lag, retries, cancellation and both transfer modes. Rust validation pending CI; local toolchain unavailable.
+- Event stream is best effort, not authoritative queue state. No daemon/API or UI.

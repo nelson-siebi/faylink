@@ -3,6 +3,7 @@
 mod bandwidth;
 mod persistent;
 mod policy;
+mod progress;
 mod ranged;
 mod scheduler;
 mod sequential;
@@ -17,6 +18,8 @@ use faylink_storage::StorageError;
 pub use persistent::QueueOutcome;
 pub use policy::RetryPolicy;
 use policy::{wait_retry, AdaptiveController};
+use progress::Reporter;
+pub use progress::{ProgressBus, ProgressEvent, ProgressPhase};
 pub use scheduler::BatchScheduler;
 use std::{
     fs,
@@ -82,6 +85,7 @@ pub struct Runtime {
     adaptive: bool,
     checkpoint_bytes: usize,
     bandwidth: Option<Arc<Bandwidth>>,
+    progress: Option<ProgressBus>,
 }
 
 impl Runtime {
@@ -93,6 +97,7 @@ impl Runtime {
             adaptive: true,
             checkpoint_bytes: 256 * 1024,
             bandwidth: None,
+            progress: None,
         }
     }
 
@@ -125,10 +130,35 @@ impl Runtime {
         Some(self)
     }
 
+    /// Attach an optional bounded observer shared by scheduler clones.
+    pub fn with_progress(mut self, progress: ProgressBus) -> Self {
+        self.progress = Some(progress);
+        self
+    }
+
     pub async fn download(
         &mut self,
         job: &DownloadJob,
         cancel: &Cancellation,
+    ) -> Result<DownloadReport, RuntimeError> {
+        let reporter = Reporter::new(self.progress.as_ref(), job.spec.id);
+        reporter.attempt(1);
+        let result = self.download_inner(job, cancel, &reporter).await;
+        match &result {
+            Ok(report) => reporter.completed(report.bytes),
+            Err(RuntimeError::Transfer(DownloadError::Cancelled)) => {
+                reporter.phase(ProgressPhase::Cancelled);
+            }
+            Err(_) => reporter.phase(ProgressPhase::Failed),
+        }
+        result
+    }
+
+    async fn download_inner(
+        &mut self,
+        job: &DownloadJob,
+        cancel: &Cancellation,
+        reporter: &Reporter,
     ) -> Result<DownloadReport, RuntimeError> {
         cancel.check()?;
         let root = job.workspace.clone();
@@ -139,7 +169,7 @@ impl Runtime {
         let mut attempt = 1;
         loop {
             let result = self
-                .download_attempt(job, cancel, &mut identity, &mut controller)
+                .download_attempt(job, cancel, &mut identity, &mut controller, reporter)
                 .await;
             match result {
                 Ok(mut report) => {
@@ -153,8 +183,10 @@ impl Runtime {
                         return Err(error);
                     };
                     controller.on_failure();
+                    reporter.phase(ProgressPhase::RetryWaiting);
                     wait_retry(delay, cancel).await?;
                     attempt += 1;
+                    reporter.attempt(attempt);
                 }
             }
         }
@@ -166,6 +198,7 @@ impl Runtime {
         cancel: &Cancellation,
         identity: &mut Option<String>,
         controller: &mut AdaptiveController,
+        reporter: &Reporter,
     ) -> Result<DownloadReport, RuntimeError> {
         let meta = self.adapter.probe(&job.source, cancel).await?;
         if let Some(previous) = identity.as_deref() {
@@ -176,7 +209,7 @@ impl Runtime {
             *identity = meta.strong_validator.clone();
         }
         if meta.range_supported && meta.byte_len.is_some() && meta.strong_validator.is_some() {
-            let result = ranged::download(self, job, &meta, cancel, controller).await;
+            let result = ranged::download(self, job, &meta, cancel, controller, reporter).await;
             if !matches!(
                 &result,
                 Err(RuntimeError::Transfer(DownloadError::RangeUnsupported))
@@ -190,7 +223,7 @@ impl Runtime {
                 return Err(DownloadError::SourceChanged.into());
             }
         }
-        sequential::download(self, job, &meta, cancel).await
+        sequential::download(self, job, &meta, cancel, reporter).await
     }
 }
 

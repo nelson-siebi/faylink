@@ -32,3 +32,6 @@
 
 ## Unreleased — shared bandwidth and persistent queue
 - Add shared payload rate limit, stable priority and durable manifest-bound queue journal. Add interrupted 2 GiB stress harness. First candidate passed Linux/Windows Clippy and tests but failed formatting. Follow-up applies rustfmt and adds stable-dispatch test; final hosted validation pending.
+
+## Unreleased — local progress events
+- Optional bounded progress subscription with task, attempt, phase, transfer mode, total and durable bytes. Progress is coalesced; lag is explicit. Hosted CI pending.
