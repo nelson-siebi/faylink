@@ -381,3 +381,63 @@ impl Drop for ProcessClient {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn response(progress: Option<Value>) -> Vec<u8> {
+        let mut row = json!({
+            "task": format!("{:032x}", 1),
+            "priority": "normal",
+            "state": "running",
+            "bytes": null
+        });
+        if let Some(progress) = progress {
+            row["progress"] = progress;
+        }
+        serde_json::to_vec(&json!({
+            "version": CONTROL_VERSION,
+            "request_id": 1,
+            "status": "ok",
+            "tasks": [row]
+        }))
+        .unwrap()
+    }
+
+    fn observation(bytes: &str, durable: Value) -> Value {
+        json!({
+            "attempt": 1,
+            "phase": "transferring",
+            "mode": "ranged",
+            "bytes": bytes,
+            "total": null,
+            "durable_bytes": durable
+        })
+    }
+
+    #[test]
+    fn progress_accepts_legacy_and_unknown_totals() {
+        let legacy = decode_response(&response(None), 1).unwrap();
+        assert!(legacy[0].progress.is_none());
+        let current = response(Some(observation("42", json!("32"))));
+        let progress = decode_response(&current, 1).unwrap()[0].progress.unwrap();
+        assert_eq!(progress.bytes, 42);
+        assert_eq!(progress.durable_bytes, Some(32));
+        assert_eq!(progress.total, None);
+    }
+
+    #[test]
+    fn progress_rejects_malformed_or_inconsistent_counts() {
+        for invalid in [
+            observation("10", json!("11")),
+            observation("18446744073709551616", Value::Null),
+            observation("+1", Value::Null),
+        ] {
+            assert!(matches!(
+                decode_response(&response(Some(invalid)), 1),
+                Err(ClientError::Protocol)
+            ));
+        }
+    }
+}

@@ -56,3 +56,5 @@ ADR-021 V0.5 seed: crates/desktop-model; consumes actual SDK snapshots, no inven
 ADR-022: service progress polling and typed SDK; no progress values in legacy list/status (strict SDK compatibility), desktop model accepts matching fresh responses. Validate exact hosted CI; pause/resume next.
 
 ADR-023 planned: do not confuse pause and cancel. See migration, publication race and recovery acceptance criteria before implementation.
+
+Progress wire regression tests now cover absent legacy field, unknown totals, malformed/overflowing counts and durable count invariant. Exact CI required.

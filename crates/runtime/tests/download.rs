@@ -1245,6 +1245,10 @@ fn executable_inherited_control_downloads_and_closes_on_eof() {
         assert!(start.elapsed() < Duration::from_secs(10));
         std::thread::sleep(Duration::from_millis(20));
     }
+    let legacy = exchange(serde_json::json!({"op":"status","task":id}));
+    assert!(legacy["tasks"][0].get("progress").is_none());
+    let observed = exchange(serde_json::json!({"op":"progress","task":id}));
+    assert_eq!(observed["tasks"][0]["progress"]["phase"], "completed");
     drop(input);
     assert!(child.wait().unwrap().success());
     assert_eq!(fs::read(job.destination).unwrap(), expected());
