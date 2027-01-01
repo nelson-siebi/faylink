@@ -112,3 +112,5 @@
 - Optional system notification adapter on Windows/Linux (candidate).
 
 - Versioned desktop/browser packaging and Windows/Linux per-user installation script (candidate).
+
+- Desktop filename and installer manifest path hardening with negative tests.

@@ -96,3 +96,5 @@ Validation checkpoint: cb7d0f9 CI 53154342283 fully green on Windows/Linux, prom
 ADR-033 candidate: full desktop/browser archives with per-file hashes, current-user versioned installer, Windows Start Menu and Linux desktop entries. Local package/tamper tests pass; real runner release archive, shortcut and GUI acceptance still required. Python/Tk 3.11+ prerequisite; no signing or bundled runtime.
 
 Graphical smoke fixture: actual Tk window against real Rust child, mocked user input only; asserts byte exact download from empty profile, row completion, search/filter and orderly process shutdown. CI Windows/Linux required; visual manual acceptance still open.
+
+Security hardening: reserved Windows device and alternate-stream destination names rejected by desktop catalog, installer path-traversal/tamper fixtures, explicit threat boundary in SECURITY.md. Local 18 tests passed, four platform/display/native executable tests skipped pending hosted CI. Production security audit, signing and credential vault still open.

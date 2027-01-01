@@ -1,3 +1,4 @@
+import json
 import importlib.util
 import platform
 import tempfile
@@ -35,3 +36,20 @@ class InstallTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 installer.install_payload(extracted, root / "other")
             self.assertFalse((root / "other").exists())
+
+    def test_manifest_path_traversal_rejected(self):
+        installer, packager = module("install"), module("package")
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            binary = root / "engine"
+            binary.write_bytes(b"fixture")
+            archive, _ = packager.package(binary, root / "out", "d" * 40, desktop_bridge=binary)
+            extracted = root / "extracted"
+            shutil.unpack_archive(archive, extracted)
+            manifest = extracted / "BUILD.json"
+            metadata = json.loads(manifest.read_text())
+            metadata["files"]["../outside"] = "0" * 64
+            manifest.write_text(json.dumps(metadata))
+            with self.assertRaises(ValueError):
+                installer.install_payload(extracted, root / "versions")
+            self.assertFalse((root / "versions").exists())

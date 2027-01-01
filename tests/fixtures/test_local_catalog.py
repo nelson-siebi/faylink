@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from local_catalog import add_download, catalog, validate_url
+from local_catalog import add_download, catalog, validate_url, validate_file_name
 
 
 class CatalogTest(unittest.TestCase):
@@ -34,3 +34,9 @@ class CatalogTest(unittest.TestCase):
                 add_download(path, "https://example.org/a", destination, root / "work")
             self.assertEqual(path.read_bytes(), b"")
             self.assertEqual(destination.read_bytes(), b"unchanged")
+
+    def test_windows_device_and_stream_names_refused(self):
+        for name in ("CON", "nul.txt", "COM1.log", "LPT²", "file:stream", "name.", "name "):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                validate_file_name(name, windows=True)
+        validate_file_name("archive.zip", windows=True)

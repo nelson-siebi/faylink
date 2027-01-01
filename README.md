@@ -111,3 +111,10 @@ On successful CI jobs, download the native archive and SHA-256 file from the Git
 
 ## Desktop candidate
 See [Desktop candidate](docs/DESKTOP_CANDIDATE.md) for the optional GUI and build commands. The V0.5 branch is under validation.
+
+### Desktop V0.5 candidates (Windows & Linux)
+
+See [desktop candidate](docs/DESKTOP_CANDIDATE.md), [installation](docs/INSTALL_CANDIDATE.md)
+and [browser integration](docs/BROWSER_CANDIDATE.md). Newer development lots
+may be on the `v0.5-desktop-seed` branch pending CI; the main branch only advances
+to a verified checkpoint. These are unsigned candidates, not production releases.

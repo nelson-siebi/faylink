@@ -3,3 +3,26 @@
 This repository is in early development and has no production-ready release. Please report suspected vulnerabilities privately to the repository owner via a private channel or GitHub private vulnerability reporting if enabled. Do not post credentials, sensitive URLs, user files or working exploit details in public issues. Include affected commit, impact, reproducible evidence with synthetic data, and suggested mitigation if known.
 
 See architecture V2 section 10 for the threat model. Current foundation tests do not constitute a security audit.
+
+## Desktop/browser candidate boundary
+
+Only trusted local profile paths and executables are supported. The desktop
+and engine use inherited private pipes; the browser host is a one-shot
+native-message process registered to one exact extension origin. It publishes
+one proposal and never executes a download. User confirmation and a new
+destination are required; normal browser downloads are never intercepted.
+Query/fragment/userinfo URLs are intentionally rejected for newly entered links.
+The default catalog is local plaintext and may still contain private paths or
+sensitive URL path components; keep it private. Trusted legacy manifests are
+not a secret store. No remote access or local web listener is enabled.
+
+New desktop file names reject Windows device names and alternate streams.
+The installer verifies complete packaged file hashes and rejects unsafe relative
+paths; checksum metadata is not cryptographic publisher authentication.
+Install only artifacts from a trusted run. Do not expose or share local profile
+directories; the OS account and its filesystem permissions are the boundary.
+An adversarial same-user process or compromised browser/extension can tamper
+with that boundary. OS ACL/reparse point race testing, dependency/security audit,
+signed updates/installers, real browser acceptance and credential vault support
+are required before a production release. Tests use only synthetic local files
+and controlled loopback HTTP.

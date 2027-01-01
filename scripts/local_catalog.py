@@ -1,6 +1,7 @@
 """Bounded, single-writer local catalog for explicitly authorized direct URLs."""
 import csv
 import os
+import re
 import tempfile
 import uuid
 from pathlib import Path
@@ -52,9 +53,22 @@ def validate_url(url):
     return url
 
 
+def validate_file_name(name, *, windows=False):
+    if not name or name in {".", ".."} or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        raise ValueError("invalid filename")
+    if windows and (
+        name.endswith((" ", ".")) or any(ch in '<>:"/\\|?*' for ch in name)
+        or re.fullmatch(r"(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])", name.split(".")[0].rstrip().upper())
+    ):
+        raise ValueError("reserved Windows filename")
+
+
 def add_download(path, url, destination, workspace_root, priority="normal"):
     url = validate_url(url)
     destination = Path(destination)
+    validate_file_name(destination.name, windows=os.name == "nt")
+    if os.name == "nt" and destination.drive.startswith(("\\\\?\\", "\\\\.\\")):
+        raise ValueError("device path not allowed")
     if not destination.is_absolute() or not destination.parent.is_dir():
         raise ValueError("invalid destination")
     if destination.exists() or destination.is_symlink():
@@ -70,7 +84,7 @@ def add_download(path, url, destination, workspace_root, priority="normal"):
         task = uuid.uuid4().hex
     workspace = Path(workspace_root).resolve() / task
     fields = [task, url, str(destination), str(workspace), "", priority]
-    if any(any(ord(ch) < 32 or ord(ch) == 127 for ch in field) for field in fields):
+    if any(any(ord(ch) < 32 or ord(ch) in (127, 133, 8232, 8233) for ch in field) for field in fields):
         raise ValueError("invalid path")
     line = ("\t".join(fields) + "\n").encode("utf-8")
     updated = original + (b"\n" if original and not original.endswith(b"\n") else b"") + line

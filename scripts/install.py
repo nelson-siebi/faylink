@@ -25,6 +25,8 @@ def load_metadata(source):
     if len(data) > MAX_METADATA:
         raise ValueError("metadata too large")
     meta = json.loads(data)
+    if not isinstance(meta, dict):
+        raise ValueError("invalid metadata")
     if (not meta.get("candidate") or not re.fullmatch(r"[a-f0-9]{40}", meta.get("commit", ""))
             or meta.get("system") != platform.system().lower()
             or meta.get("architecture") != platform.machine().lower()):
@@ -39,7 +41,8 @@ def load_metadata(source):
         raise ValueError("incomplete desktop package")
     for name, expected in files.items():
         parts = PurePosixPath(name).parts
-        if (not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", name)
+        if (not isinstance(expected, str)
+                or not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", name)
                 or any(part in {".", ".."} for part in name.split("/"))
                 or name == "BUILD.json" or not re.fullmatch(r"[a-f0-9]{64}", expected)):
             raise ValueError("invalid file metadata")
