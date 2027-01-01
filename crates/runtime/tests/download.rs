@@ -1654,9 +1654,15 @@ async fn paused_resume_refuses_existing_output() {
     let task = job.spec.id;
     let slow = runtime(1).with_bandwidth_limit(Some(1024)).unwrap();
     let (service, worker) = ServiceHandle::start(slow, 4).unwrap();
-    service.submit(fixture.job(root.path(), "/file", 1)).await.unwrap();
+    service
+        .submit(fixture.job(root.path(), "/file", 1))
+        .await
+        .unwrap();
     service.submit(job.clone()).await.unwrap();
-    assert_eq!(service.pause(task).await.unwrap().state, ServiceState::Paused);
+    assert_eq!(
+        service.pause(task).await.unwrap().state,
+        ServiceState::Paused
+    );
     fs::write(&job.destination, b"existing output").unwrap();
     assert_eq!(
         service.resume(job.clone()).await.unwrap().state,

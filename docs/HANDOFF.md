@@ -80,3 +80,5 @@ Desktop candidate: scripts/desktop.py, setup in docs/DESKTOP_CANDIDATE.md; valid
 V2 protocol, rate/ETA, notifications tested on Windows (53153233315), exact rustfmt applied. Sequential restart and existing destination tests added; do not claim full V0.5 green before bridge CI.
 
 V0.5 archive candidate includes engine + desktop bridge + launcher; check native artifacts after CI. Python/Tk required, no installer yet.
+
+CI checkpoint: bridge integration passed on Windows and Linux (53153504781 and 53153583270); the Windows tests for sequential restart and occupied destination also passed. Remaining rustfmt hunks applied; exact head CI still required, including macOS and the desktop archives. No GUI visual acceptance test performed yet.
