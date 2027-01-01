@@ -28,7 +28,7 @@ actions, and emits redacted notices. On errors or disconnection, controls
 are disabled. Exit requests orderly shutdown; the parent can terminate a
 hung bridge. A pause on a sequential transfer may restart it from zero.
 
-Current limitations: prototype GUI, no system tray/installers, no native notification service, no accessibility or visual OS test yet. Python syntax and fixture tests
+Current limitations: prototype GUI, no system tray/installers, no accessibility or visual OS test yet. Python syntax and fixture tests
 are local; actual bridge transfer test runs on the two priority hosted CI runners.
 Do not claim a graphical production release until native UI acceptance tests.
 
@@ -46,3 +46,5 @@ is still required. These are unsigned candidate ZIP/tar.gz archives, not
 self-contained installers; BUILD.json also contains the bridge/launcher hashes.
 
 Omit --manifest and --queue-state for a fresh desktop profile under ~/.faylink; it starts with an empty local catalog. The UI is the only supported catalog writer while the engine is active. Do not edit the manifest concurrently.
+
+Native system notices are opt-in per session, aggregated and anonymized; Linux uses notify-send if available, Windows uses a bounded PowerShell shell balloon. OS settings can suppress delivery; in-app task state is always authoritative. Interactive verification is still required.

@@ -76,3 +76,5 @@ ADR-029 candidate: live authorized catalog reload, fresh empty profile, direct U
 Desktop multi-row candidate: bounded rotating progress polling, selected task first, search/state filters, real per-row percentage and active task count. Unit test covers fairness and stale gating; hosted Rust/GUI integration pending.
 
 ADR-031 candidate: explicit Chromium-family browser link proposal, exact per-user origin registration, one pending local inbox, desktop confirmation, no cookies/interception. Native host subprocess CI and real browser acceptance pending; Firefox and automatic capture deferred. See BROWSER_CANDIDATE.md.
+
+Validation checkpoint: cb7d0f9 CI 53154342283 fully green on Windows/Linux, promoted to main. Dynamic entry c1a99f2 real bridge integration passed both OS; Windows Python test assertion compared unresolved short path with canonical path, corrected. Native notices candidate: opt-in bounded worker, Windows shell balloon and Linux notify-send, counts only; actual OS delivery requires interactive acceptance.

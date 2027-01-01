@@ -17,7 +17,7 @@ class CatalogTest(unittest.TestCase):
             second = add_download(path, "http://example.org/b", root / "b", root / "work")
             self.assertNotEqual(first, second)
             self.assertEqual(catalog(path), {first: "a", second: "b"})
-            self.assertIn(str(root / "work" / first), path.read_text())
+            self.assertIn(str((root / "work").resolve() / first), path.read_text())
 
     def test_reject_secrets_controls_and_existing_file(self):
         for url in ("file:///tmp/test", "https://u:p@example.org/a", "https://example.org/a?key=x",

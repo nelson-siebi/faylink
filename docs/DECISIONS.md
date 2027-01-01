@@ -95,3 +95,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-030: bounded rotating progress polling and authoritative UI filters, never present unpolled estimates as fresh.
 
 - ADR-031: consent-first native browser messaging with a bounded one-slot local inbox and exact registered extension origin.
+
+- ADR-032: opt-in bounded native notice delivery, aggregated counts only, no file names or URLs; failure never changes task state.

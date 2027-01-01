@@ -8,6 +8,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog, simpledialog
 from local_catalog import add_download, catalog
+from native_notices import NativeNotices
 
 MAX_REPLY = 1024 * 1024 + 1
 STATES = {
@@ -60,6 +61,8 @@ class Desktop:
         self.closing = False
         self.fresh = False
         self.rows = {}
+        self.native_notices = NativeNotices()
+        self.notify_enabled = tk.BooleanVar(value=False)
         self.selected = None
         self.root.title("Faylink — Gestionnaire de téléchargements")
         self.root.geometry("1060x650")
@@ -159,6 +162,7 @@ class Desktop:
         self.durable.pack(anchor="w")
         self.status = ttk.Label(body, text="Prêt", style="Muted.TLabel")
         self.status.pack(fill="x")
+        ttk.Checkbutton(body, text="Notifications système (optionnelles)", variable=self.notify_enabled).pack(anchor="w", pady=(6, 0))
         self.controls()
 
     def send(self, command):
@@ -232,6 +236,8 @@ class Desktop:
         self.connection.configure(text=f"Connecté · protocole {view.get('protocol')}" if self.fresh else "État à actualiser")
         self.rows = {row["task"]: row for row in view.get("rows", [])}
         self.draw_rows()
+        if self.notify_enabled.get():
+            self.native_notices.offer(view.get("notices", []), view.get("dropped", 0))
         if view.get("error"):
             self.status.configure(text=f"Commande refusée : {view['error']}")
         elif view.get("notices"):

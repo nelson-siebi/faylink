@@ -231,8 +231,8 @@ impl QueueModel {
             .filter(|row| row.state == ClientState::Running && Some(row.task) != selected)
             .map(|row| row.task)
             .collect();
-        let start = active
-            .partition_point(|task| self.poll_after.is_some_and(|last| task.get() <= last));
+        let start =
+            active.partition_point(|task| self.poll_after.is_some_and(|last| task.get() <= last));
         for task in active.iter().cycle().skip(start).take(active.len()) {
             if targets.len() >= budget {
                 break;
@@ -284,8 +284,14 @@ mod tests {
                     .collect(),
             )
             .unwrap();
-        assert_eq!(model.poll_targets(Some(id(5)), 3), vec![id(5), id(1), id(2)]);
-        assert_eq!(model.poll_targets(Some(id(5)), 3), vec![id(5), id(3), id(4)]);
+        assert_eq!(
+            model.poll_targets(Some(id(5)), 3),
+            vec![id(5), id(1), id(2)]
+        );
+        assert_eq!(
+            model.poll_targets(Some(id(5)), 3),
+            vec![id(5), id(3), id(4)]
+        );
         assert!(model.poll_targets(None, 0).is_empty());
         model.disconnected();
         assert!(model.poll_targets(None, 3).is_empty());

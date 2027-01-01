@@ -108,3 +108,5 @@
 - Multi-row progress, active/attention/finished filters, search and queue summaries (candidate).
 
 - Chromium-family manual link proposal via native messaging (candidate).
+
+- Optional system notification adapter on Windows/Linux (candidate).
