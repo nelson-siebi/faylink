@@ -67,7 +67,11 @@ def package(binary, output, commit, *, system=None, machine=None):
             archive = output / f"{name}.tar.gz"
             with tarfile.open(archive, "w:gz") as writer:
                 for path in files:
-                    writer.add(path, arcname=path.name, recursive=False)
+                    # Use portable archive permissions rather than host chmod.
+                    info = writer.gettarinfo(str(path), arcname=path.name)
+                    info.mode = 0o755 if path.name == executable else 0o644
+                    with path.open("rb") as stream:
+                        writer.addfile(info, stream)
     checksum = archive.with_name(archive.name + ".sha256")
     checksum.write_text(f"{digest(archive)}  {archive.name}\n", encoding="ascii")
     return archive, checksum
