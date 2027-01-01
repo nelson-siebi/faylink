@@ -11,6 +11,11 @@ DATA = bytes(range(256)) * 32
 HLS_A = (b"\x47" + b"a" * 187) * 16
 HLS_B = (b"\x47" + b"b" * 187) * 16
 HLS_PLAYLIST = b"#EXTM3U\n#EXTINF:5,\na.ts\n#EXTINF:5,\nb.ts\n#EXT-X-ENDLIST\n"
+DASH_MPD = b'<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static"><Period><AdaptationSet mimeType="video/mp4"><Representation><SegmentList><Initialization sourceURL="init.mp4"/><SegmentURL media="one.m4s"/></SegmentList></Representation></AdaptationSet></Period></MPD>'
+def box(kind, payload):
+    return (len(payload)+8).to_bytes(4, "big") + kind + payload
+DASH_INIT = box(b"ftyp", b"synthetic") + box(b"moov", b"synthetic")
+DASH_SEG = box(b"moof", b"synthetic") + box(b"mdat", b"synthetic")
 ETAG = '"fixture-v1"'
 RANGE = re.compile(r"bytes=([0-9]{1,20})-([0-9]{1,20})?")
 
@@ -51,7 +56,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown", "/interrupt-once", "/interrupt-large", "/retry-once", "/retry-deferred", "/unavailable", "/retry-after", "/bench", "/paced", "/interrupt-change", "/hls/index.m3u8", "/hls/a.ts", "/hls/b.ts"}:
+        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown", "/interrupt-once", "/interrupt-large", "/retry-once", "/retry-deferred", "/unavailable", "/retry-after", "/bench", "/paced", "/interrupt-change", "/hls/index.m3u8", "/hls/a.ts", "/hls/b.ts", "/dash/index.mpd", "/dash/init.mp4", "/dash/one.m4s"}:
             self.send_error(404)
             return
         requested = self.headers.get("Range")
@@ -62,6 +67,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
         data = b"" if path == "/empty" else DATA[::-1] if changed else DATA
         if path.startswith("/hls/"):
             data = {"/hls/index.m3u8": HLS_PLAYLIST, "/hls/a.ts": HLS_A, "/hls/b.ts": HLS_B}[path]
+        if path.startswith("/dash/"):
+            data = {"/dash/index.mpd": DASH_MPD, "/dash/init.mp4": DASH_INIT, "/dash/one.m4s": DASH_SEG}[path]
         if path == "/interrupt-large":
             data = DATA * 256
         if path == "/bench":

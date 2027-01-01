@@ -127,6 +127,39 @@ def assemble_ts(parts, target, max_output=MAX_OUTPUT, *, cancel=None):
     return total
 
 
+def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None):
+    """Download ordered resources with the existing engine; caller owns staging."""
+    parts = [root / f"{i:06d}.part" for i in range(len(segments))]
+    rows = []
+    for i, (source, part) in enumerate(zip(segments, parts), 1):
+        fields = [f"{i:x}", source, str(part), str(root / "workspaces")]
+        if any(any(ord(ch) < 32 for ch in field) for field in fields):
+            raise ValueError("invalid manifest field")
+        rows.append("\t".join(fields))
+    manifest = root / "segments.tsv"
+    manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    check_cancel(cancel)
+    command = [str(engine), "--max-tasks", str(max_tasks), "--batch", str(manifest)]
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, env=child_environment(),
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+        try:
+            while process.poll() is None:
+                check_cancel(cancel)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("batch deadline")
+                time.sleep(0.1)
+            if process.returncode:
+                raise subprocess.CalledProcessError(process.returncode, command[:1])
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+    return parts
+
+
 def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4, timeout=1800, cancel=None):
     engine, output = Path(engine).resolve(strict=True), Path(output).absolute()
     validate_file_name(output.name, windows=os.name == "nt")
@@ -137,34 +170,7 @@ def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4,
     segments = load_playlist(url, max_segments, cancel=cancel)
     with tempfile.TemporaryDirectory(prefix=".faylink-hls-", dir=output.parent) as work:
         root = Path(work)
-        parts = [root / f"{i:06d}.ts" for i in range(len(segments))]
-        rows = []
-        for i, (source, part) in enumerate(zip(segments, parts), 1):
-            fields = [f"{i:x}", source, str(part), str(root / "workspaces")]
-            if any(any(ord(ch) < 32 for ch in field) for field in fields):
-                raise ValueError("invalid manifest field")
-            rows.append("\t".join(fields))
-        manifest = root / "segments.tsv"
-        manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
-        check_cancel(cancel)
-        command = [str(engine), "--max-tasks", str(max_tasks), "--batch", str(manifest)]
-        deadline = time.monotonic() + timeout
-        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, env=child_environment(),
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
-            try:
-                while process.poll() is None:
-                    check_cancel(cancel)
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("batch deadline")
-                    time.sleep(0.1)
-                if process.returncode:
-                    raise subprocess.CalledProcessError(process.returncode, command[:1])
-            finally:
-                if process.poll() is None:
-                    process.kill()
-                    process.wait()
-
+        parts = batch_fetch(engine, segments, root, max_tasks=max_tasks, timeout=timeout, cancel=cancel)
         combined = root / "assembled.ts"
         count = assemble_ts(parts, combined, cancel=cancel)
         check_cancel(cancel)

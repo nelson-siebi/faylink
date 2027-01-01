@@ -135,3 +135,6 @@
 
 ### Optional protocol desktop lane
 - HLS and FTP/FTPS UI with bounded single task, status, cooperative cancellation, and safe shutdown; independent of the durable HTTP queue.
+
+### DASH candidate
+- Add static single-track SegmentList support in CLI and optional desktop lane, strict XML checks, reuse HTTP batch transport and no-clobber fMP4 assembly.

@@ -43,6 +43,12 @@ jobs:
         env:
           FAYLINK_TEST_MEDIA_HLS: "1"
         run: python tests/fixtures/test_media_hls.py -v
+      - name: Clear DASH real engine assembly
+        if: "!cancelled()"
+        timeout-minutes: 2
+        env:
+          FAYLINK_TEST_MEDIA_DASH: "1"
+        run: python tests/fixtures/test_media_dash.py -v
       - name: Linux GUI prerequisites
         if: "runner.os == 'Linux' && !cancelled()"
         timeout-minutes: 3
