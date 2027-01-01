@@ -179,6 +179,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "faylink-desktop-model"
+version = "0.1.0"
+dependencies = [
+ "faylink-domain",
+ "faylink-runtime",
+]
+
+[[package]]
 name = "faylink-domain"
 version = "0.1.0"
 

@@ -48,3 +48,5 @@ ADR-018: bounded asynchronous process supervisor. Next: release artifacts and in
 ADR-019: candidate packaging automation; verify artifact presence on all OS, then consider signed installer/distribution and cross-architecture coverage.
 
 ADR-020: optional Windows foreground named-pipe host candidate; validate actual Windows ACL enforcement and reconnection, then service installation and native adapter if justified.
+
+ADR-021 V0.5 foundation (separate branch): typed queue view-model; next live progress snapshot API, durable pause/resume, accessible UI and real end-to-end testing.

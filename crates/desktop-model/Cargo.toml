@@ -1,0 +1,12 @@
+[package]
+name = "faylink-desktop-model"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+faylink-domain = { path = "../domain" }
+faylink-runtime = { path = "../runtime" }
+
+[lints]
+workspace = true

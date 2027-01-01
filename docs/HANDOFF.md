@@ -50,3 +50,5 @@ ADR-019 candidate archives: script scripts/package.py, Python unit tests, CI arc
 ADR-020: scripts/windows-host.ps1 uses .NET ACL, one session at a time, retained child, bounded frames and idle shutdown. Windows-only opt-in test in CI; validate exact CI, ACL security review, SCM installation still open.
 
 Validation checkpoint: d49bd48 CI 53071081126 Linux/Windows Clippy and tests passed, including async child tests; only rustfmt failed. Exact Windows rustfmt hunks applied. Await current branch run for all OS and the optional Windows host. Do not merge until the exact head passes. V0.5 desktop must build on live progress, pause/resume and change notification contracts rather than inventing unsupported buttons.
+
+ADR-021 V0.5 seed: crates/desktop-model; consumes actual SDK snapshots, no invented controls. Validate V0.4 separately and rebase/merge without losing its future fixes.

@@ -72,3 +72,6 @@
 
 ## Unreleased — optional Windows host
 - User-scoped named pipe host with explicit ACL, sequential reconnect and bounded transport.
+
+## Unreleased — V0.5 desktop seed
+- UI-independent queue model with authoritative reconciliation, filtering and safe stale-state behavior.

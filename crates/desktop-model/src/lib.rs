@@ -1,0 +1,218 @@
+//! UI-independent queue state. The SDK remains the source of truth.
+//! A stale list is visible, but mutations are disabled until reconciliation.
+use faylink_domain::{Priority, TaskId};
+use faylink_runtime::client::{ClientSnapshot, ClientState};
+use std::collections::BTreeMap;
+
+pub const MAX_ROWS: usize = 1024;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QueueFilter {
+    #[default]
+    All,
+    Active,
+    Attention,
+    Finished,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Actions {
+    pub attach_source: bool,
+    pub cancel: bool,
+    pub reprioritize: bool,
+    pub forget: bool,
+}
+
+impl Actions {
+    fn for_state(state: ClientState) -> Self {
+        use ClientState::*;
+        Self {
+            attach_source: state == AwaitingSource,
+            cancel: matches!(state, AwaitingSource | Queued | Running),
+            reprioritize: matches!(state, AwaitingSource | Queued),
+            forget: matches!(
+                state,
+                Completed | CompletedPreviously | NeedsReview | Cancelled | Failed
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefreshError {
+    Capacity,
+    Duplicate,
+}
+
+#[derive(Default)]
+pub struct QueueModel {
+    rows: BTreeMap<u128, ClientSnapshot>,
+    selected: Option<TaskId>,
+    fresh: bool,
+}
+
+fn group(state: ClientState) -> QueueFilter {
+    use ClientState::*;
+    match state {
+        Queued | Running | Cancelling => QueueFilter::Active,
+        AwaitingSource | NeedsReview | Failed => QueueFilter::Attention,
+        Completed | CompletedPreviously | Cancelled => QueueFilter::Finished,
+    }
+}
+
+fn priority(value: Priority) -> u8 {
+    match value {
+        Priority::High => 0,
+        Priority::Normal => 1,
+        Priority::Low => 2,
+    }
+}
+
+impl QueueModel {
+    /// Replace the entire authoritative list atomically. Duplicate IDs or
+    /// excess rows mark the previous list stale without partially replacing it.
+    pub fn reconcile(&mut self, snapshots: Vec<ClientSnapshot>) -> Result<(), RefreshError> {
+        self.fresh = false;
+        if snapshots.len() > MAX_ROWS {
+            return Err(RefreshError::Capacity);
+        }
+        let mut next = BTreeMap::new();
+        for row in snapshots {
+            if next.insert(row.task.get(), row).is_some() {
+                return Err(RefreshError::Duplicate);
+            }
+        }
+        if self.selected.is_some_and(|id| !next.contains_key(&id.get())) {
+            self.selected = None;
+        }
+        self.rows = next;
+        self.fresh = true;
+        Ok(())
+    }
+
+    /// Keep a stale list for display if the SDK loses contact.
+    pub fn disconnected(&mut self) {
+        self.fresh = false;
+    }
+
+    pub fn is_fresh(&self) -> bool {
+        self.fresh
+    }
+
+    pub fn select(&mut self, task: Option<TaskId>) -> bool {
+        if task.is_some_and(|id| !self.rows.contains_key(&id.get())) {
+            return false;
+        }
+        self.selected = task;
+        true
+    }
+
+    pub fn selected(&self) -> Option<TaskId> {
+        self.selected
+    }
+
+    pub fn actions(&self, task: TaskId) -> Actions {
+        if !self.fresh {
+            return Actions::default();
+        }
+        self.rows
+            .get(&task.get())
+            .map_or_else(Actions::default, |row| Actions::for_state(row.state))
+    }
+
+    /// Fixed presentation order, not a claim about actual scheduler order.
+    /// No progress percentage, speed or ETA is fabricated from terminal bytes.
+    pub fn rows(&self, filter: QueueFilter) -> Vec<&ClientSnapshot> {
+        let mut rows: Vec<_> = self
+            .rows
+            .values()
+            .filter(|row| filter == QueueFilter::All || group(row.state) == filter)
+            .collect();
+        rows.sort_by_key(|row| (priority(row.priority), row.task.get()));
+        rows
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(value: u128) -> TaskId {
+        TaskId::new(value).unwrap()
+    }
+
+    fn row(value: u128, state: ClientState, priority: Priority) -> ClientSnapshot {
+        ClientSnapshot {
+            task: id(value),
+            state,
+            priority,
+            bytes: (state == ClientState::Completed).then_some(123),
+        }
+    }
+
+    #[test]
+    fn filter_and_order_are_deterministic() {
+        let mut model = QueueModel::default();
+        model
+            .reconcile(vec![
+                row(3, ClientState::Running, Priority::Low),
+                row(2, ClientState::Queued, Priority::High),
+                row(1, ClientState::Failed, Priority::Normal),
+            ])
+            .unwrap();
+        assert_eq!(
+            model
+                .rows(QueueFilter::Active)
+                .iter()
+                .map(|r| r.task)
+                .collect::<Vec<_>>(),
+            vec![id(2), id(3)]
+        );
+        assert_eq!(model.rows(QueueFilter::Attention)[0].task, id(1));
+        assert!(model.rows(QueueFilter::Finished).is_empty());
+    }
+
+    #[test]
+    fn stale_refresh_never_enables_mutations() {
+        let mut model = QueueModel::default();
+        assert!(!model.is_fresh());
+        model
+            .reconcile(vec![row(1, ClientState::Queued, Priority::Normal)])
+            .unwrap();
+        assert!(model.select(Some(id(1))));
+        assert!(model.actions(id(1)).cancel);
+        assert!(model.actions(id(1)).reprioritize);
+        assert_eq!(
+            model.reconcile(vec![
+                row(2, ClientState::Running, Priority::Normal),
+                row(2, ClientState::Failed, Priority::Low),
+            ]),
+            Err(RefreshError::Duplicate)
+        );
+        assert_eq!(model.selected(), Some(id(1)));
+        assert_eq!(model.rows(QueueFilter::All).len(), 1);
+        assert_eq!(model.actions(id(1)), Actions::default());
+        model.reconcile(vec![]).unwrap();
+        assert_eq!(model.selected(), None);
+        assert!(model.is_fresh());
+    }
+
+    #[test]
+    fn actions_follow_real_service_capabilities() {
+        let mut model = QueueModel::default();
+        model
+            .reconcile(vec![
+                row(1, ClientState::AwaitingSource, Priority::Normal),
+                row(2, ClientState::Running, Priority::Normal),
+                row(3, ClientState::CompletedPreviously, Priority::Normal),
+                row(4, ClientState::Cancelling, Priority::Normal),
+            ])
+            .unwrap();
+        assert!(model.actions(id(1)).attach_source);
+        assert!(!model.actions(id(2)).reprioritize);
+        assert!(model.actions(id(3)).forget);
+        assert_eq!(model.actions(id(4)), Actions::default());
+        model.disconnected();
+        assert_eq!(model.actions(id(3)), Actions::default());
+    }
+}
