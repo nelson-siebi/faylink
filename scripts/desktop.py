@@ -1,0 +1,331 @@
+"""Optional native Tk desktop shell. All download behavior lives in Rust."""
+import argparse
+import csv
+import json
+import queue
+import subprocess
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import ttk, messagebox
+
+MAX_REPLY = 1024 * 1024 + 1
+STATES = {
+    "Queued": "En attente", "Running": "En cours", "Pausing": "Mise en pause",
+    "Paused": "En pause", "Cancelling": "Annulation", "Cancelled": "Annulé",
+    "Completed": "Terminé", "CompletedPreviously": "Terminé précédemment",
+    "Failed": "Échec", "NeedsReview": "À vérifier", "AwaitingSource": "Source requise",
+}
+PRIORITIES = {"Low": "Basse", "Normal": "Normale", "High": "Haute"}
+
+
+def human_bytes(value):
+    if value is None:
+        return "—"
+    number = int(value)
+    for unit in ("o", "Kio", "Mio", "Gio", "Tio"):
+        if number < 1024 or unit == "Tio":
+            return f"{number:.0f} {unit}" if unit == "o" else f"{number:.1f} {unit}"
+        number /= 1024
+
+
+def human_eta(value):
+    if value is None:
+        return "—"
+    seconds = int(value)
+    hours, seconds = divmod(seconds, 3600)
+    minutes, seconds = divmod(seconds, 60)
+    return f"{hours} h {minutes:02d} min" if hours else f"{minutes} min {seconds:02d} s"
+
+
+def catalog(path):
+    # Trusted manifest stays local; only task IDs and destination basenames
+    # appear in the UI. Do not expose URLs or other fields.
+    with open(path, "rb") as stream:
+        data = stream.read(1024 * 1024 + 1)
+    if len(data) > 1024 * 1024:
+        raise ValueError("manifest too large")
+    result = {}
+    for fields in csv.reader(data.decode("utf-8").splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
+        if not fields:
+            continue
+        if len(fields) < 4:
+            raise ValueError("invalid manifest")
+        task = int(fields[0], 16)
+        if not 0 < task < 2**128 or len(result) >= 1024:
+            raise ValueError("invalid task")
+        key = f"{task:032x}"
+        if key in result:
+            raise ValueError("duplicate task")
+        result[key] = Path(fields[2]).name
+    return result
+
+
+class Desktop:
+    def __init__(self, root, args):
+        self.root = root
+        self.names = catalog(args.manifest)
+        self.process = subprocess.Popen(
+            [str(Path(args.bridge).resolve()), str(Path(args.engine).resolve()),
+             str(Path(args.manifest).resolve()), str(Path(args.queue_state).resolve()), str(args.max_tasks)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, encoding="utf-8", bufsize=1,
+        )
+        self.commands = queue.Queue(maxsize=1)
+        self.results = queue.Queue(maxsize=1)
+        self.busy = False
+        self.closing = False
+        self.fresh = False
+        self.rows = {}
+        self.selected = None
+        self.root.title("Faylink — Gestionnaire de téléchargements")
+        self.root.geometry("1060x650")
+        self.root.minsize(940, 480)
+        self.root.configure(bg="#121923")
+        self.style()
+        self.build()
+        threading.Thread(target=self.worker, daemon=True).start()
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.after(80, self.receive)
+        self.send({"op": "refresh"})
+
+    def style(self):
+        style = ttk.Style(self.root)
+        style.theme_use("clam")
+        style.configure(".", background="#121923", foreground="#e8edf4", font=("Segoe UI", 10))
+        style.configure("TFrame", background="#121923")
+        style.configure("Panel.TFrame", background="#1c2735")
+        style.configure("TLabel", background="#121923", foreground="#d9e2ef")
+        style.configure("Header.TLabel", font=("Segoe UI", 23, "bold"), foreground="#f3f7fb")
+        style.configure("Muted.TLabel", foreground="#8ea4bb")
+        style.configure("TButton", padding=(10, 7), background="#243449", foreground="#f4f7fc", borderwidth=0)
+        style.map("TButton", background=[("active", "#375571"), ("disabled", "#202a37")],
+                  foreground=[("disabled", "#78899b")])
+        style.configure("Accent.TButton", background="#2c76d2", foreground="#fff")
+        style.configure("Treeview", background="#1c2735", fieldbackground="#1c2735",
+                        foreground="#e8edf4", rowheight=35, borderwidth=0)
+        style.configure("Treeview.Heading", background="#26394d", foreground="#c8d7e8", padding=9)
+        style.map("Treeview", background=[("selected", "#294f78")])
+        style.configure("Horizontal.TProgressbar", troughcolor="#26394d", background="#5db6ed")
+
+    def build(self):
+        body = ttk.Frame(self.root, padding=24)
+        body.pack(fill="both", expand=True)
+        heading = ttk.Frame(body)
+        heading.pack(fill="x", pady=(0, 20))
+        ttk.Label(heading, text="Faylink", style="Header.TLabel").pack(side="left")
+        self.connection = ttk.Label(heading, text="Connexion…", style="Muted.TLabel")
+        self.connection.pack(side="right")
+        bar = ttk.Frame(body)
+        bar.pack(fill="x", pady=(0, 12))
+        self.catalog_keys = list(self.names)
+        self.catalog = ttk.Combobox(bar, state="readonly", width=38,
+            values=[f"{self.names[key]}  ·  {key.lstrip('0')}" for key in self.catalog_keys])
+        self.catalog.pack(side="left", padx=(0, 8))
+        if self.catalog_keys:
+            self.catalog.current(0)
+        self.add = ttk.Button(bar, text="Ajouter", style="Accent.TButton", command=self.submit)
+        self.add.pack(side="left")
+        self.buttons = {}
+        for label, op in (("Pause", "pause"), ("Reprendre", "resume"), ("Annuler", "cancel"), ("Retirer", "forget")):
+            button = ttk.Button(bar, text=label, command=lambda action=op: self.action(action))
+            button.pack(side="left", padx=(8, 0))
+            self.buttons[op] = button
+        self.priority = ttk.Combobox(bar, values=("Basse", "Normale", "Haute"), width=9, state="readonly")
+        self.priority.current(1)
+        self.priority.pack(side="right")
+        self.priority.bind("<<ComboboxSelected>>", self.set_priority)
+        grid = ttk.Frame(body)
+        grid.pack(fill="both", expand=True)
+        columns = ("file", "state", "priority", "bytes", "rate", "eta")
+        self.tree = ttk.Treeview(grid, columns=columns, show="headings", selectmode="browse")
+        for col, title, width in zip(columns, ("Fichier", "État", "Priorité", "Octets", "Débit observé", "Temps restant"),
+                                     (270, 150, 85, 100, 120, 110)):
+            self.tree.heading(col, text=title)
+            self.tree.column(col, width=width, minwidth=70, stretch=(col == "file"))
+        scrollbar = ttk.Scrollbar(grid, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
+        self.tree.bind("<<TreeviewSelect>>", self.selection)
+        details = ttk.Frame(body, padding=(0, 14))
+        details.pack(fill="x")
+        self.detail = ttk.Label(details, text="Sélectionner un téléchargement pour suivre sa progression.")
+        self.detail.pack(anchor="w")
+        self.progress = ttk.Progressbar(details, maximum=100, mode="determinate")
+        self.progress.pack(fill="x", pady=(9, 5))
+        self.durable = ttk.Label(details, text="", style="Muted.TLabel")
+        self.durable.pack(anchor="w")
+        self.status = ttk.Label(body, text="Prêt", style="Muted.TLabel")
+        self.status.pack(fill="x")
+        self.controls()
+
+    def send(self, command):
+        if self.busy or self.closing:
+            return False
+        self.busy = True
+        self.commands.put_nowait(command)
+        self.controls()
+        return True
+
+    def worker(self):
+        try:
+            while True:
+                command = self.commands.get()
+                self.process.stdin.write(json.dumps(command) + "\n")
+                self.process.stdin.flush()
+                if command["op"] == "shutdown":
+                    self.process.wait(timeout=35)
+                    break
+                line = self.process.stdout.readline(MAX_REPLY)
+                if not line.endswith("\n") or len(line) >= MAX_REPLY:
+                    raise RuntimeError("bridge_closed")
+                self.results.put(json.loads(line))
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+            self.results.put({"fatal": True})
+        finally:
+            if self.process.poll() is None:
+                self.process.kill()
+                self.process.wait()
+            self.process.stdin.close()
+            self.process.stdout.close()
+
+    def receive(self):
+        try:
+            view = self.results.get_nowait()
+        except queue.Empty:
+            view = None
+        if view is not None:
+            self.busy = False
+            if view.get("fatal"):
+                self.fresh = False
+                self.connection.configure(text="Déconnecté")
+                self.status.configure(text="Le moteur est inaccessible. Relancez l’application.")
+            else:
+                self.render(view)
+            self.controls()
+        if self.closing:
+            if self.process.poll() is not None:
+                self.root.destroy()
+                return
+            if not self.busy:
+                self.busy = True
+                try:
+                    self.commands.put_nowait({"op": "shutdown"})
+                except queue.Full:
+                    pass
+        elif not self.busy and self.process.poll() is None:
+            # Poll continuously, but do not queue overlapping commands.
+            if not getattr(self, "poll_pending", False):
+                self.poll_pending = True
+                self.root.after(700, self.refresh)
+        self.root.after(80, self.receive)
+
+    def refresh(self):
+        self.poll_pending = False
+        self.send({"op": "refresh", "task": self.selected})
+
+    def render(self, view):
+        self.fresh = bool(view.get("fresh"))
+        self.connection.configure(text=f"Connecté · protocole {view.get('protocol')}" if self.fresh else "État à actualiser")
+        rows = {row["task"]: row for row in view.get("rows", [])}
+        for key in self.tree.get_children():
+            if key not in rows:
+                self.tree.delete(key)
+        for key, row in rows.items():
+            progress = row.get("progress") or {}
+            metric = row.get("metrics") or {}
+            values = (self.names.get(key, key.lstrip("0")), STATES.get(row["state"], row["state"]),
+                      PRIORITIES.get(row["priority"], row["priority"]),
+                      human_bytes(progress.get("bytes", row.get("bytes"))),
+                      human_bytes(metric["bytes_per_second"]) + "/s" if metric.get("bytes_per_second") is not None else "—",
+                      human_eta(metric.get("remaining_seconds")))
+            if self.tree.exists(key):
+                self.tree.item(key, values=values)
+            else:
+                self.tree.insert("", "end", iid=key, values=values)
+        self.rows = rows
+        if self.selected not in rows:
+            self.selected = None
+        self.show_detail()
+        if view.get("error"):
+            self.status.configure(text=f"Commande refusée : {view['error']}")
+        elif view.get("notices"):
+            notice = view["notices"][-1]
+            self.status.configure(text=f"{self.names.get(notice['task'], notice['task'])} : {notice['kind']}")
+        elif not self.fresh:
+            self.status.configure(text="Actualisation requise")
+
+    def show_detail(self):
+        row = self.rows.get(self.selected, {})
+        p = row.get("progress") or {}
+        if not p:
+            self.progress["value"] = 0
+            self.detail.configure(text=STATES.get(row.get("state"), "Sélectionner un téléchargement."))
+            self.durable.configure(text="Progression inconnue" if row else "")
+            return
+        total, done = p.get("total"), int(p["bytes"])
+        self.progress["value"] = min(100, done * 100 / int(total)) if total and int(total) else 0
+        self.detail.configure(text=f"{self.names.get(self.selected, self.selected)} · {human_bytes(done)} / {human_bytes(total)}")
+        self.durable.configure(text=f"Sauvegardé : {human_bytes(p.get('durable_bytes'))} · tentative {p['attempt']}")
+
+    def selection(self, _event=None):
+        selected = self.tree.selection()
+        self.selected = selected[0] if selected else None
+        self.show_detail()
+        self.controls()
+
+    def controls(self):
+        actions = self.rows.get(self.selected, {}).get("actions", {})
+        enabled = self.fresh and not self.busy and not self.closing
+        self.add.configure(state="normal" if enabled and self.catalog_keys else "disabled")
+        for op, button in self.buttons.items():
+            button.configure(state="normal" if enabled and actions.get(op) else "disabled")
+        self.priority.configure(state="readonly" if enabled and actions.get("reprioritize") else "disabled")
+
+    def submit(self):
+        index = self.catalog.current()
+        if index >= 0:
+            self.send({"op": "submit", "task": self.catalog_keys[index]})
+
+    def action(self, op):
+        if self.selected:
+            self.send({"op": op, "task": self.selected})
+
+    def set_priority(self, _event=None):
+        if self.selected and self.priority.current() >= 0:
+            self.send({"op": "reprioritize", "task": self.selected,
+                       "priority": ("low", "normal", "high")[self.priority.current()]})
+
+    def close(self):
+        self.closing = True
+        self.controls()
+        self.status.configure(text="Arrêt du moteur…")
+        self.root.after(37000, self.force_close)
+
+    def force_close(self):
+        if self.process.poll() is None:
+            self.process.kill()
+        self.root.destroy()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bridge", required=True)
+    parser.add_argument("--engine", required=True)
+    parser.add_argument("--manifest", required=True)
+    parser.add_argument("--queue-state", required=True)
+    parser.add_argument("--max-tasks", type=int, default=4)
+    args = parser.parse_args()
+    root = tk.Tk()
+    try:
+        Desktop(root, args)
+    except (OSError, ValueError):
+        messagebox.showerror("Faylink", "Impossible d’ouvrir le moteur ou le manifeste autorisé.")
+        root.destroy()
+        return
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

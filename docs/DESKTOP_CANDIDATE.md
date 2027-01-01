@@ -1,0 +1,35 @@
+# Faylink desktop candidate (V0.5)
+
+This optional Tk native shell is a first real integration of the Rust engine,
+SDK, presentation model, observed rate/ETA and notices. It is not a mock:
+the Add action submits a trusted manifest ID to the engine, pause/resume and
+other buttons use actual negotiated capabilities, and state is polled through
+the Rust bridge. Only the selected row gets detailed progress polling.
+
+Prerequisites: Rust stable, Python 3 with Tkinter; no remote service, account or
+network listener. Build on the local machine:
+
+```sh
+cargo build --locked -p faylink-runtime --bin faylink
+cargo build --locked -p faylink-desktop-model --bin faylink-desktop-bridge
+python scripts/desktop.py --bridge target/debug/faylink-desktop-bridge --engine target/debug/faylink --manifest authorized.tsv --queue-state queue
+```
+
+On Windows use the corresponding .exe paths. Manifest format: task hex ID,
+authorized URL, destination, workspace, optional expected SHA-256 and
+priority, separated by tabs. The manifest is trusted local input; the shell
+only shows task IDs and output basenames. Never distribute it if URLs contain
+credentials. The optional queue directory contains durable metadata, not raw
+URLs. Adding tasks outside the manifest is not available yet.
+
+The bridge uses bounded JSON lines on inherited stdin/stdout, spawns the
+engine through the supervised SDK, reconciles all rows before displaying
+actions, and emits redacted notices. On errors or disconnection, controls
+are disabled. Exit requests orderly shutdown; the parent can terminate a
+hung bridge. A pause on a sequential transfer may restart it from zero.
+
+Current limitations: prototype GUI, no system tray/installers, no dynamic
+source-entry workflow, no native notification service, one selected detail
+poll, no accessibility or visual OS test yet. Python syntax and fixture tests
+are local; actual bridge transfer test runs on the three hosted CI runners.
+Do not claim a graphical production release until native UI acceptance tests.

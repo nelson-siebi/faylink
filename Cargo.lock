@@ -184,6 +184,9 @@ version = "0.1.0"
 dependencies = [
  "faylink-domain",
  "faylink-runtime",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

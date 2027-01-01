@@ -93,3 +93,9 @@
 
 ## Unreleased — desktop notices
 - Configurable bounded state-transition notifications and duplicate/reconnect suppression.
+
+## Unreleased — desktop presentation bridge
+- Rust UI bridge using the existing typed SDK and queue model.
+
+## Unreleased — desktop candidate
+- Optional lightweight Tk shell with actual engine actions and progress, process integration tests.

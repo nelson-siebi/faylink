@@ -108,3 +108,6 @@ See [ADR-007](docs/adr/007-persistent-queue-and-bandwidth.md).
 
 ## CI candidate downloads
 On successful CI jobs, download the native archive and SHA-256 file from the GitHub Actions run. They are unsigned development candidates, not production installers. BUILD.json contains the exact commit and binary SHA-256. Linux/macOS archives retain executable permissions.
+
+## Desktop candidate
+See [Desktop candidate](docs/DESKTOP_CANDIDATE.md) for the optional GUI and build commands. The V0.5 branch is under validation.

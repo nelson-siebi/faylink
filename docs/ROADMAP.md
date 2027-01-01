@@ -64,3 +64,7 @@ ADR-024: v2 control and client capability negotiation; next verify full matrix, 
 ADR-025: real observed-rate/ETA model; next graphical presentation and notifications after CI.
 
 ADR-026: notification state model; next graphical shell with real engine integration and in-app delivery.
+
+ADR-027: local presentation bridge; next graphical shell and real process integration test.
+
+Desktop candidate: first real native shell, manifest-only; next improve native accessibility, dynamic source entry, multi-row progress, packaging and end-to-end acceptance.

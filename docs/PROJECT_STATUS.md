@@ -124,3 +124,7 @@ ADR-025: desktop observed-rate and payload-ETA module, configurable bounded samp
 Validation: V0.4 commit 752525f passed all three OS in CI 53113146386 and was fast-forwarded to main. Progress commit f8c26b3 passed all OS. Pause journal ef2a428 and actor eb4b886 passed non-format checks on all OS; exact rustfmt applied. V2 negotiation and metrics awaiting exact CI.
 
 ADR-026: bounded desktop notification model with explicit policy, authoritative transitions and overflow tracking. CI pending; native delivery not implemented.
+
+ADR-027: local Rust presentation bridge candidate connects async SDK, queue model, progress/ETA and notifications. Frontend and process test next.
+
+ADR-027 first optional Tk desktop shell implemented, with actual Rust bridge process transfer test in CI. GUI not visually validated in this headless environment.

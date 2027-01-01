@@ -22,6 +22,15 @@ jobs:
         if: "!cancelled()"
       - run: python -m unittest discover -s tests/fixtures -v
         if: "!cancelled()"
+      - name: Build desktop bridge for integration
+        if: "!cancelled()"
+        run: cargo +stable build --locked -p faylink-desktop-model --bin faylink-desktop-bridge
+      - name: Desktop bridge real transfer
+        if: "!cancelled()"
+        timeout-minutes: 3
+        env:
+          FAYLINK_TEST_DESKTOP_BRIDGE: "1"
+        run: python tests/fixtures/test_desktop_bridge.py -v
       - name: Windows private host integration
         if: "runner.os == 'Windows' && !cancelled()"
         timeout-minutes: 2

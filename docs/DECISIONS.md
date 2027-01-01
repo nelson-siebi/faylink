@@ -83,3 +83,7 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-025: bounded attempt-local observed transfer statistics, no invented wire throughput.
 
 - ADR-026: bounded task-state notices, no reconnect storm or remote delivery dependency.
+
+- ADR-027: bounded parent-owned desktop presentation bridge, no public listener.
+
+- ADR-027 frontend: optional Tk shell, Rust retains all state and transfer logic.

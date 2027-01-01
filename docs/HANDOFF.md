@@ -72,3 +72,7 @@ ADR-025 candidate: crates/desktop-model/src/metrics.rs with deterministic sample
 V0.4 752525f is now on main, all three CI jobs green. V0.5 f8c26b3 green; migration/actor tests passed apart from formatting. Latest V2/metrics candidate pending.
 
 ADR-026 candidate: model notices from authoritative task state, coalesced and bounded; frontend delivery next.
+
+ADR-027 candidate: faylink-desktop-bridge binary, trusted manifest, queue state, redacted presentation JSON lines. Build and process-test before distribution.
+
+Desktop candidate: scripts/desktop.py, setup in docs/DESKTOP_CANDIDATE.md; validate bridge integration, GUI UI/UX and release packaging next.
