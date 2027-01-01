@@ -52,3 +52,6 @@ shutdown; the supervising parent owns timeouts and process lifetime.
 
 ## Rust client
 Use `faylink_runtime::client::ProcessClient::spawn(executable, manifest, queue_state, max_tasks)` from a dedicated blocking worker. Methods: list, submit, status, cancel, reprioritize, forget, shutdown. Typed remote codes and states; protocol errors invalidate the session. No per-call deadline yet.
+
+## Async Rust client
+Use `async_client::AsyncProcessClient::spawn` with `ProcessDeadlines` for async interfaces. A timeout/cancelled request invalidates the process session; recover persistent state and reconcile before retrying. Remote errors do not poison a healthy session.

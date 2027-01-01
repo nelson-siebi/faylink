@@ -42,3 +42,5 @@ ADR-015 candidate: Unix-domain socket transport; next Windows named pipe and sta
 ADR-016 candidate: portable executable via private inherited pipes. Next typed Rust SDK, process lifecycle and independent OS service/owner-only Windows named-pipe adapter.
 
 ADR-017: typed Rust SDK candidate with real subprocess recovery test. Next: async supervision, owner-only Windows named-pipe transport and independently managed daemon, then platform packaging.
+
+ADR-018: bounded asynchronous process supervisor. Next: release artifacts and independent private OS transport; do not automatically replay mutations after timeout.

@@ -63,3 +63,6 @@
 
 ## Unreleased — Rust process SDK
 - Typed local client, capability generation, response validation, safe child cleanup and persistent recovery integration test.
+
+## Unreleased — asynchronous process client
+- Bounded worker, startup/operation/shutdown deadlines, cancellation invalidation and typed shared protocol.

@@ -65,3 +65,5 @@ See [ADR-015](adr/015-unix-control.md): owner-only Unix socket, peer UID, no-clo
 See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and binary bootstrap rather than an inadequately protected Windows named-pipe server.
 
 - ADR-017: typed process SDK with OS-random bootstrap and strict response validation (candidate).
+
+- ADR-018: asynchronous supervised child sessions with explicit deadlines and cancellation invalidation.

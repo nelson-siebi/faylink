@@ -1301,3 +1301,49 @@ fn typed_process_client_recovers_completed_task() {
     );
     assert!(client.shutdown().unwrap().success());
 }
+
+#[tokio::test]
+async fn async_client_completes_and_shuts_down() {
+    use faylink_runtime::async_client::{AsyncProcessClient, ProcessDeadlines};
+    use faylink_runtime::client::{ClientError, ClientState, RemoteCode};
+    let fixture = Fixture::start();
+    let root = tempdir().unwrap();
+    let job = fixture.job(root.path(), "/file", 1);
+    let manifest = root.path().join("authorized.tsv");
+    fs::write(
+        &manifest,
+        format!(
+            "1\t{}/file\t{}\t{}\n",
+            fixture.base, job.destination.display(), job.workspace.display()
+        ),
+    )
+    .unwrap();
+    let mut client = AsyncProcessClient::spawn(
+        Path::new(env!("CARGO_BIN_EXE_faylink")),
+        &manifest,
+        None,
+        1,
+        ProcessDeadlines::default(),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        client.submit(TaskId::new(999).unwrap()).await,
+        Err(ClientError::Remote(RemoteCode::SourceRejected))
+    ));
+    client.submit(job.spec.id).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let state = client.status(job.spec.id).await.unwrap().remove(0);
+            if state.state == ClientState::Completed {
+                assert_eq!(state.bytes, Some(expected().len() as u64));
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(client.shutdown().await.unwrap().success());
+    assert_eq!(fs::read(job.destination).unwrap(), expected());
+}
