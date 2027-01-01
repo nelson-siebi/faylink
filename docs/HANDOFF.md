@@ -46,3 +46,5 @@ Validation checkpoint: run 53069120027 is green on Linux/Windows/macOS; 53070279
 ADR-018 candidate: AsyncProcessClient maintains child handle outside one blocking I/O thread; closes and kills on timeout or cancellation. Tests exercise real transfer, hung handshake and cancelled request. See ADR-018.
 
 ADR-019 candidate archives: script scripts/package.py, Python unit tests, CI archives after successful per-platform checks. Verify three artifacts and checksums; no signing or installation.
+
+ADR-020: scripts/windows-host.ps1 uses .NET ACL, one session at a time, retained child, bounded frames and idle shutdown. Windows-only opt-in test in CI; validate exact CI, ACL security review, SCM installation still open.

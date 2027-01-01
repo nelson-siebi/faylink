@@ -41,6 +41,8 @@ def package(binary, output, commit, *, system=None, machine=None):
         installed.chmod(0o755)
         for doc in ("README.md", "SECURITY.md"):
             shutil.copyfile(ROOT / doc, staging / doc)
+        if system == "windows":
+            shutil.copyfile(ROOT / "scripts" / "windows-host.ps1", staging / "windows-host.ps1")
         license_file = ROOT / "LICENSE"
         if license_file.is_file():
             shutil.copyfile(license_file, staging / "LICENSE")

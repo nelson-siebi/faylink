@@ -69,3 +69,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-018: asynchronous supervised child sessions with explicit deadlines and cancellation invalidation.
 
 - ADR-019: native checksum-verified CI candidate archives, no automatic production release.
+
+- ADR-020: optional managed Windows pipe host with protected owner DACL and explicit network deny.

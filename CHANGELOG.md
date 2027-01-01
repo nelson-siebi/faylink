@@ -69,3 +69,6 @@
 
 ## Unreleased — candidate packages
 - CI creates platform-native archives with build metadata and SHA-256 after checks pass.
+
+## Unreleased — optional Windows host
+- User-scoped named pipe host with explicit ACL, sequential reconnect and bounded transport.

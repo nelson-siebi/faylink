@@ -22,6 +22,12 @@ jobs:
         if: "!cancelled()"
       - run: python -m unittest discover -s tests/fixtures -v
         if: "!cancelled()"
+      - name: Windows private host integration
+        if: "runner.os == 'Windows' && !cancelled()"
+        timeout-minutes: 2
+        env:
+          FAYLINK_TEST_WINDOWS_HOST: "1"
+        run: python tests/fixtures/test_windows_host.py -v
       - run: cargo +stable build --release --locked -p faylink-runtime --bin faylink
         if: "runner.os == 'Linux' && !cancelled()"
       - name: Optional aria2 benchmark client

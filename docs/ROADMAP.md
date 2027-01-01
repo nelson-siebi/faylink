@@ -46,3 +46,5 @@ ADR-017: typed Rust SDK candidate with real subprocess recovery test. Next: asyn
 ADR-018: bounded asynchronous process supervisor. Next: release artifacts and independent private OS transport; do not automatically replay mutations after timeout.
 
 ADR-019: candidate packaging automation; verify artifact presence on all OS, then consider signed installer/distribution and cross-architecture coverage.
+
+ADR-020: optional Windows foreground named-pipe host candidate; validate actual Windows ACL enforcement and reconnection, then service installation and native adapter if justified.

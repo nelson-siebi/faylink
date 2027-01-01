@@ -55,3 +55,14 @@ Use `faylink_runtime::client::ProcessClient::spawn(executable, manifest, queue_s
 
 ## Async Rust client
 Use `async_client::AsyncProcessClient::spawn` with `ProcessDeadlines` for async interfaces. A timeout/cancelled request invalidates the process session; recover persistent state and reconcile before retrying. Remote errors do not poison a healthy session.
+
+## Optional Windows foreground host (candidate)
+Requires PowerShell 7.2+ and the local executable. Run:
+```powershell
+pwsh -NoProfile -File scripts/windows-host.ps1 -Executable target/release/faylink.exe -Manifest authorized.tsv -PipeName YOUR_RANDOM_PRIVATE_NAME -QueueState state
+```
+Connect locally to `\\.\pipe\YOUR_RANDOM_PRIVATE_NAME` as the same Windows
+user. Read the 32-byte capability from the pipe, then use v1 framing. Disconnect
+and reconnect without stopping the engine during the configured host idle
+window. Never distribute the pipe name publicly or elevate the host. This
+candidate requires Windows integration and separate ACL security validation.

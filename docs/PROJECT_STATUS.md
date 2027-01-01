@@ -102,3 +102,5 @@ Validation checkpoint: dynamic persistence candidate 796b67a (run 53069120027) p
 ADR-018 candidate: async supervised process SDK, shared wire validation, bounded worker, configurable operation/shutdown deadlines, cancellation invalidation and real/negative process tests. Hosted CI pending.
 
 ADR-019 candidate: per-platform release build, --help smoke test, SHA-256 and packaged CI artifacts after successful runner validation. No signed installer or production release.
+
+ADR-020 candidate: optional Windows user host with explicit owner ACL and Network SID deny, reconnect and bounded forwarding; Windows integration CI pending. No SCM installation or cross-account security test yet.
