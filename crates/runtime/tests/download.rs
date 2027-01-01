@@ -1106,3 +1106,43 @@ async fn private_framed_control_roundtrip_and_oversize_rejection() {
     service.shutdown().await.unwrap();
     worker.await.unwrap();
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unix_private_socket_checks_permissions_and_serves_real_peer() {
+    use faylink_runtime::{
+        control::LocalControl, framing::FramePolicy, unix_control::PrivateUnixControl, ServiceHandle,
+    };
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::UnixStream};
+    let root = tempdir().unwrap();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(PrivateUnixControl::bind(root.path()).is_err());
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let endpoint = PrivateUnixControl::bind(root.path()).unwrap();
+    let path = endpoint.path().to_owned();
+    assert!(PrivateUnixControl::bind(root.path()).is_err());
+    assert_eq!(fs::symlink_metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    let (service, worker) = ServiceHandle::start(runtime(1), 4).unwrap();
+    let control = LocalControl::new(service.clone(), None, [11; 32], 2).unwrap();
+    let server = tokio::spawn(async move {
+        endpoint.serve_one(&control, FramePolicy::default()).await
+    });
+    let mut client = UnixStream::connect(&path).await.unwrap();
+    let frame = serde_json::to_vec(&serde_json::json!({
+        "version":1,"request_id":1,"token":"0b".repeat(32),"command":{"op":"list"}
+    })).unwrap();
+    client.write_u32(frame.len() as u32).await.unwrap();
+    client.write_all(&frame).await.unwrap();
+    let size = client.read_u32().await.unwrap() as usize;
+    assert!(size <= faylink_runtime::control::MAX_RESPONSE_BYTES);
+    let mut response = vec![0; size];
+    client.read_exact(&mut response).await.unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&response).unwrap();
+    assert_eq!(value["status"], "ok");
+    client.shutdown().await.unwrap();
+    server.await.unwrap().unwrap();
+    assert!(!path.exists());
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+}

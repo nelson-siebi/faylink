@@ -30,3 +30,5 @@ Validation update: a8e6bf3 is on main (all OS green). Dynamic service commit 28e
 ADR-013 candidate: transport-independent LocalControl v1, strict JSON and injected per-service random capability, authorized JobResolver. See CONTROL_API_V1.md. Next add user-private IPC framing/transport and composition executable; no public network binding. Validate exact head CI.
 
 ADR-014: private duplex framing driver with length and deadline limits, integration test. Next OS-protected socket/pipe adapter, token lifecycle and process-level tests; do not expose this protocol publicly.
+
+ADR-015 candidate: Unix-only PrivateUnixControl socket adapter and integration test. Caller supplies trusted existing private directory, random capability and session lifetime. Windows named pipe, executable and process integration next. Do not expose public network listener.

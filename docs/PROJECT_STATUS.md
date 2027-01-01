@@ -88,3 +88,5 @@ ADR-012 service integration candidate: optional persistent parallel actor with b
 ADR-013 candidate implements authenticated versioned JSON control handler with bounded frames/concurrent calls and redacted task snapshots, plus negative authentication, malformed input, wrong version and resolver tests. No IPC listener or production secret store. Hosted CI pending.
 
 ADR-014 candidate: bounded length-prefixed stream driver with deadlines and in-memory duplex test. No public listener or OS socket/pipe composition. Hosted CI pending.
+
+ADR-015 candidate: actual private Unix socket adapter, directory/socket permissions, peer UID and real socket integration test. Windows named pipe, token distribution and executable service still pending. Hosted CI required.

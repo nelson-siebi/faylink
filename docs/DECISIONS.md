@@ -57,3 +57,6 @@ See [ADR-013](adr/013-control-protocol.md): strict bounded JSON, injected capabi
 
 ## Private stream framing
 See [ADR-014](adr/014-private-framing.md): bounded length-prefixed duplex driver independent of the OS transport.
+
+## Unix IPC adapter
+See [ADR-015](adr/015-unix-control.md): owner-only Unix socket, peer UID, no-clobber endpoint and framed authenticated control.

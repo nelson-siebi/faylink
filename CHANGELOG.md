@@ -54,3 +54,6 @@
 
 ## Unreleased — private stream framing
 - Length-prefixed bounded duplex JSON sessions with configurable deadlines and oversize rejection.
+
+## Unreleased — Unix control socket
+- User-private Unix domain socket adapter with owner/peer UID checks, restrictive permissions and no-clobber endpoint lifecycle.

@@ -13,6 +13,8 @@ mod scheduler;
 mod sequential;
 mod service;
 mod service_journal;
+#[cfg(unix)]
+pub mod unix_control;
 
 use bandwidth::Bandwidth;
 use cooldown::Cooldown;

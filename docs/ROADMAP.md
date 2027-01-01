@@ -36,3 +36,5 @@ Dynamic persistence candidate wired into parallel service; next authenticated lo
 ADR-013: local control protocol v1 candidate; remaining v0.4 work is user-private IPC transport, token lifecycle, daemon composition, CLI client and security integration tests.
 
 ADR-014 candidate: private-stream framing; next executable composition and OS-authorized transport, process integration and secret lifecycle.
+
+ADR-015 candidate: Unix-domain socket transport; next Windows named pipe and standalone process composition with secure token lifecycle.

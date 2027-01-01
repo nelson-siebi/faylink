@@ -35,3 +35,8 @@ The receiver validates length before allocating; zero and oversized frames
 terminate the session. Deadlines are configurable. Re-query status if a
 mutation times out; timeout is not a rollback. Peer authorization and OS
 socket/pipe ownership remain the transport caller's responsibility.
+
+Unix hosts can bind PrivateUnixControl in an existing trusted user-private
+directory, then invoke serve_one. The socket is owner-only and peer UID
+checked before framing; still supply a fresh random capability. Windows
+named-pipe transport and executable composition remain unimplemented.
