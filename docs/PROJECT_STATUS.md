@@ -72,3 +72,7 @@ Runtime limits: checkpoint batching, bounded retries and global/per-origin limit
 - Latest service and corrected storage candidate remain subject to exact hosted CI. Do not treat this branch as a release.
 
 - ADR-010 commit 106e6a1: dynamic service integration test passed on Windows; known recovery-fixture failure and formatting corrected subsequently.
+
+## Parallel service candidate — 2027-01-01
+- Previous queue commit 5a76a2b promoted to main after both push and PR CI passed all three platforms. Progress commit a8e6bf3 passed Linux and Windows; macOS still running at last check.
+- ADR-011: share the existing reservation policy across batch and dynamic dispatch; opt-in parallel service, per-task cancellation and join tracking, instrumented two-origin HTTP tests. Hosted validation pending.

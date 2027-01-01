@@ -6,6 +6,7 @@ mod persistent;
 mod policy;
 mod progress;
 mod ranged;
+mod reservations;
 mod scheduler;
 mod sequential;
 mod service;

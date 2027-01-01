@@ -856,3 +856,71 @@ async fn dynamic_service_reprioritizes_cancels_and_bounds_queue() {
     worker.await.unwrap();
     assert_eq!(service.status(high).await, Err(ServiceError::Closed));
 }
+
+#[tokio::test]
+async fn parallel_service_shares_global_and_origin_reservations() {
+    use faylink_runtime::{ServiceHandle, ServiceState};
+    use std::sync::atomic::Ordering::SeqCst;
+    let first = Fixture::start();
+    let second = Fixture::start();
+    let root = tempdir().unwrap();
+    let global = Arc::new(ConnectionCount::default());
+    let a = Arc::new(ConnectionCount::default());
+    let b = Arc::new(ConnectionCount::default());
+    let adapter = TrackedAdapter {
+        inner: HttpAdapter::new(HttpPolicy::default()).unwrap(),
+        global: Arc::clone(&global),
+        probes: Arc::default(),
+        origins: [
+            (first.base.clone(), Arc::clone(&a)),
+            (second.base.clone(), Arc::clone(&b)),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    let runtime = Runtime::new(
+        Arc::new(adapter),
+        NetworkConfig::new(4, 2, 1024, Duration::from_secs(1), 1024).unwrap(),
+    )
+    .with_adaptive(false);
+    let (service, worker) = ServiceHandle::start_parallel(runtime, 6, 2).unwrap();
+    for id in 1..=6 {
+        let fixture = if id <= 3 { &first } else { &second };
+        service
+            .submit(fixture.job(root.path(), "/file", id))
+            .await
+            .unwrap();
+    }
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let mut completed = 0;
+            for id in 1..=6 {
+                match service
+                    .status(TaskId::new(id).unwrap())
+                    .await
+                    .unwrap()
+                    .state
+                {
+                    ServiceState::Completed(report) => {
+                        assert_eq!(report.bytes, 8192);
+                        completed += 1;
+                    }
+                    ServiceState::Queued | ServiceState::Running => {}
+                    state => panic!("unexpected state: {state:?}"),
+                }
+            }
+            if completed == 6 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+    assert!((3..=4).contains(&global.peak.load(SeqCst)));
+    assert!(a.peak.load(SeqCst) <= 2);
+    assert!(b.peak.load(SeqCst) <= 2);
+    assert_eq!(global.active.load(SeqCst), 0);
+}

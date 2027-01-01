@@ -45,3 +45,6 @@ See [ADR-009](adr/009-origin-cooldown-and-finalization.md): explicit shared serv
 
 ## Local control service
 See [ADR-010](adr/010-local-control-service.md): bounded command actor with live queue mutation, single-task dispatch and authoritative in-memory snapshots.
+
+## Parallel control service
+See [ADR-011](adr/011-parallel-control-service.md): common reservation policy for both dispatchers.

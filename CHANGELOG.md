@@ -42,3 +42,6 @@
 
 ## Unreleased — local control service
 - Add bounded in-process dynamic queue, live priority and cancellation commands, task snapshots and orderly shutdown.
+
+## Unreleased — parallel dynamic service
+- Shared worker quotas across both dispatchers; configurable parallel active tasks, origin-local and global reservations, individual cancellation and join tracking.

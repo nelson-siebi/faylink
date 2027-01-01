@@ -1,6 +1,5 @@
 //! Bounded batch scheduler; reservations are conservative caps for entire tasks.
-use crate::{blocking, DownloadJob, DownloadReport, Runtime, RuntimeError};
-use faylink_config::NetworkConfig;
+use crate::{blocking, reservations::Reservations, DownloadJob, DownloadReport, Runtime, RuntimeError};
 use faylink_contracts::Cancellation;
 use faylink_domain::{DownloadError, Priority};
 use faylink_storage::queue::{QueueJournal, QueueStatus};
@@ -79,12 +78,8 @@ impl BatchScheduler {
                 Priority::Normal => 1,
                 Priority::Low => 2,
             });
-        let config = self.runtime.config;
-        let global_cap = config.global_workers();
-        let origin_cap = config.origin_workers();
-        let fair_share = (global_cap / self.max_tasks).max(1);
-        let mut reserved = 0u32;
-        let mut origins: HashMap<String, u32> = HashMap::new();
+        let mut reservations = Reservations::new(self.runtime.config, self.max_tasks)
+            .expect("validated scheduler");
         let mut active: HashMap<Id, Reservation> = HashMap::new();
         let mut workers = JoinSet::new();
         while !queue.is_empty() || !active.is_empty() {
@@ -93,29 +88,19 @@ impl BatchScheduler {
                     results[pending.index] = Some(Err(DownloadError::Cancelled.into()));
                 }
             }
-            while active.len() < self.max_tasks as usize && reserved < global_cap {
+            while !queue.is_empty() {
                 let Some(position) = queue
                     .iter()
-                    .position(|p| origins.get(&p.origin).copied().unwrap_or(0) < origin_cap)
+                    .position(|p| reservations.available(&p.origin))
                 else {
                     break;
                 };
                 let pending = queue.remove(position).expect("position exists");
-                let origin_used = origins.entry(pending.origin.clone()).or_default();
-                let quota = fair_share
-                    .min(global_cap - reserved)
-                    .min(origin_cap - *origin_used);
-                *origin_used += quota;
-                reserved += quota;
                 let mut runtime = self.runtime.clone();
-                runtime.config = NetworkConfig::new(
-                    global_cap,
-                    quota,
-                    config.min_segment_bytes(),
-                    config.measurement_window(),
-                    config.buffer_bytes(),
-                )
-                .expect("bounded reservation");
+                runtime.config = reservations
+                    .reserve(&pending.origin)
+                    .expect("available reservation");
+                let quota = runtime.config.origin_workers();
                 let token = cancel.clone();
                 let Pending { index, job, origin } = pending;
                 let journal = journal.clone();
@@ -138,14 +123,7 @@ impl BatchScheduler {
                 Err(error) => (error.id(), Err(RuntimeError::Worker)),
             };
             let reservation = active.remove(&id).expect("tracked task");
-            reserved -= reservation.workers;
-            let used = origins
-                .get_mut(&reservation.origin)
-                .expect("tracked origin");
-            *used -= reservation.workers;
-            if *used == 0 {
-                origins.remove(&reservation.origin);
-            }
+            reservations.release(&reservation.origin, reservation.workers);
             results[reservation.index] = Some(result);
         }
         results
