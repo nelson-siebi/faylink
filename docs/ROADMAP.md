@@ -54,3 +54,5 @@ ADR-021 V0.5 foundation (separate branch): typed queue view-model; next live pro
 ADR-022: live progress polling candidate; next durable pause/resume, control capability discovery and desktop presentation.
 
 ADR-023 is a design only for durable pause/resume, schema migration and race semantics; no UI button yet.
+
+ADR-023 storage migration candidate; next wire pause/resume into service actor before control/UI.

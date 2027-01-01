@@ -60,3 +60,5 @@ ADR-023 planned: do not confuse pause and cancel. See migration, publication rac
 Progress wire regression tests now cover absent legacy field, unknown totals, malformed/overflowing counts and durable count invariant. Exact CI required.
 
 CI 53113545538: progress tests passed on Windows/Linux; exact rustfmt corrections applied, await latest head.
+
+ADR-023 storage implemented as candidate: DynamicJournal adds Pausing/Paused, preserves v1 metadata and rejects newer schema. Exact CI required; next actor transitions and binding revalidation.

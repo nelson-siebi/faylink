@@ -17,6 +17,8 @@ pub enum DynamicStatus {
     Cancelled = 4,
     Failed = 5,
     NeedsReview = 6,
+    Pausing = 7,
+    Paused = 8,
 }
 
 impl DynamicStatus {
@@ -29,6 +31,8 @@ impl DynamicStatus {
             4 => Ok(Self::Cancelled),
             5 => Ok(Self::Failed),
             6 => Ok(Self::NeedsReview),
+            7 => Ok(Self::Pausing),
+            8 => Ok(Self::Paused),
             _ => Err(StorageError::InvalidCheckpoint),
         }
     }
@@ -76,6 +80,50 @@ fn priority_decode(code: i64) -> Result<Priority, StorageError> {
     }
 }
 
+const SCHEMA_VERSION: i64 = 2;
+
+fn read_records(
+    db: &Connection,
+    capacity: usize,
+    version: i64,
+) -> Result<Vec<DynamicRecord>, StorageError> {
+    let mut stmt =
+        db.prepare("SELECT position,task,fingerprint,priority,status FROM tasks ORDER BY position")?;
+    let mut rows = stmt.query([])?;
+    let mut output = Vec::new();
+    let mut previous = 0;
+    while let Some(row) = rows.next()? {
+        if output.len() >= capacity {
+            return Err(StorageError::InvalidCheckpoint);
+        }
+        let position: i64 = row.get(0)?;
+        if position <= previous {
+            return Err(StorageError::InvalidCheckpoint);
+        }
+        previous = position;
+        let key: String = row.get(1)?;
+        let id = u128::from_str_radix(&key, 16).map_err(|_| StorageError::InvalidCheckpoint)?;
+        let task = TaskId::new(id).map_err(|_| StorageError::InvalidCheckpoint)?;
+        if key != task_key(task) {
+            return Err(StorageError::InvalidCheckpoint);
+        }
+        let fingerprint: Vec<u8> = row.get(2)?;
+        let code: i64 = row.get(4)?;
+        if version == 1 && code > 6 {
+            return Err(StorageError::InvalidCheckpoint);
+        }
+        output.push(DynamicRecord {
+            task,
+            fingerprint: fingerprint
+                .try_into()
+                .map_err(|_| StorageError::InvalidCheckpoint)?,
+            priority: priority_decode(row.get(3)?)?,
+            status: DynamicStatus::decode(code)?,
+        });
+    }
+    Ok(output)
+}
+
 impl DynamicJournal {
     pub fn open(root: &Path, capacity: usize) -> Result<Self, StorageError> {
         if !(1..=1024).contains(&capacity) || !fs::symlink_metadata(root)?.is_dir() {
@@ -110,14 +158,29 @@ impl DynamicJournal {
                 status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 6));",
         )?;
         let version: i64 = tx.query_row("SELECT version FROM meta WHERE id=1", [], |r| r.get(0))?;
-        let count: i64 = tx.query_row("SELECT count(*) FROM tasks", [], |r| r.get(0))?;
-        if version != 1 || count > capacity as i64 {
+        if !matches!(version, 1 | SCHEMA_VERSION) {
             return Err(StorageError::InvalidCheckpoint);
         }
-        // Interrupted transfers require rebinding; cancellation in flight can
-        // race publication and must not automatically restart.
+        // Validate every bounded row before mutating the old schema.
+        read_records(&tx, capacity, version)?;
+        if version == 1 {
+            tx.execute_batch(
+                "CREATE TABLE tasks_v2 (
+                    position INTEGER PRIMARY KEY AUTOINCREMENT,
+                    task TEXT UNIQUE NOT NULL, fingerprint BLOB NOT NULL CHECK(length(fingerprint)=32),
+                    priority INTEGER NOT NULL CHECK(priority BETWEEN 0 AND 2),
+                    status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 8));
+                 INSERT INTO tasks_v2(position,task,fingerprint,priority,status)
+                    SELECT position,task,fingerprint,priority,status FROM tasks ORDER BY position;
+                 DROP TABLE tasks;
+                 ALTER TABLE tasks_v2 RENAME TO tasks;
+                 UPDATE meta SET version=2 WHERE id=1;",
+            )?;
+        }
+        // A crash during pause or cancellation may race final publication.
+        // Confirmed paused tasks remain paused; never auto-restart them.
         tx.execute("UPDATE tasks SET status=0 WHERE status=1", [])?;
-        tx.execute("UPDATE tasks SET status=6 WHERE status=2", [])?;
+        tx.execute("UPDATE tasks SET status=6 WHERE status IN (2,7)", [])?;
         tx.commit()?;
         sync_directory(root)?;
         Ok(Self {
@@ -129,28 +192,7 @@ impl DynamicJournal {
 
     pub fn records(&self) -> Result<Vec<DynamicRecord>, StorageError> {
         let db = self.db.lock().map_err(|_| StorageError::Poisoned)?;
-        let mut stmt =
-            db.prepare("SELECT task,fingerprint,priority,status FROM tasks ORDER BY position")?;
-        let mut rows = stmt.query([])?;
-        let mut output = Vec::new();
-        while let Some(row) = rows.next()? {
-            if output.len() >= self.capacity {
-                return Err(StorageError::InvalidCheckpoint);
-            }
-            let key: String = row.get(0)?;
-            let id = u128::from_str_radix(&key, 16).map_err(|_| StorageError::InvalidCheckpoint)?;
-            let task = TaskId::new(id).map_err(|_| StorageError::InvalidCheckpoint)?;
-            let fingerprint: Vec<u8> = row.get(1)?;
-            output.push(DynamicRecord {
-                task,
-                fingerprint: fingerprint
-                    .try_into()
-                    .map_err(|_| StorageError::InvalidCheckpoint)?,
-                priority: priority_decode(row.get(2)?)?,
-                status: DynamicStatus::decode(row.get(3)?)?,
-            });
-        }
-        Ok(output)
+        read_records(&db, self.capacity, SCHEMA_VERSION)
     }
 
     pub fn insert(
@@ -180,7 +222,7 @@ impl DynamicJournal {
     pub fn reprioritize(&self, task: TaskId, priority: Priority) -> Result<(), StorageError> {
         let db = self.db.lock().map_err(|_| StorageError::Poisoned)?;
         if db.execute(
-            "UPDATE tasks SET priority=?1 WHERE task=?2 AND status=0",
+            "UPDATE tasks SET priority=?1 WHERE task=?2 AND status IN (0,8)",
             params![priority_code(priority), task_key(task)],
         )? != 1
         {
@@ -199,13 +241,14 @@ impl DynamicJournal {
             (old, new),
             (
                 DynamicStatus::Pending,
-                DynamicStatus::Running | DynamicStatus::Cancelled | DynamicStatus::NeedsReview
+                DynamicStatus::Running | DynamicStatus::Cancelled | DynamicStatus::NeedsReview | DynamicStatus::Paused
             ) | (
                 DynamicStatus::Running,
                 DynamicStatus::Pending
                     | DynamicStatus::Completed
                     | DynamicStatus::Failed
                     | DynamicStatus::Cancelling
+                    | DynamicStatus::Pausing
                     | DynamicStatus::Cancelled
                     | DynamicStatus::NeedsReview
             ) | (
@@ -213,6 +256,17 @@ impl DynamicJournal {
                 DynamicStatus::Completed
                     | DynamicStatus::Cancelled
                     | DynamicStatus::Failed
+                    | DynamicStatus::NeedsReview
+            ) | (
+                DynamicStatus::Pausing,
+                DynamicStatus::Paused
+                    | DynamicStatus::Completed
+                    | DynamicStatus::Failed
+                    | DynamicStatus::NeedsReview
+            ) | (
+                DynamicStatus::Paused,
+                DynamicStatus::Pending
+                    | DynamicStatus::Cancelled
                     | DynamicStatus::NeedsReview
             )
         );
@@ -282,4 +336,83 @@ mod tests {
         journal.forget(b, DynamicStatus::NeedsReview).unwrap();
         assert_eq!(journal.records().unwrap().len(), 1);
     }
+    fn legacy(root: &Path, task: &str, version: i64) {
+        let db = Connection::open(root.join("dynamic.sqlite3")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL);
+             CREATE TABLE tasks (
+                position INTEGER PRIMARY KEY AUTOINCREMENT,
+                task TEXT UNIQUE NOT NULL, fingerprint BLOB NOT NULL CHECK(length(fingerprint)=32),
+                priority INTEGER NOT NULL CHECK(priority BETWEEN 0 AND 2),
+                status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 6));",
+        )
+        .unwrap();
+        db.execute("INSERT INTO meta VALUES (1,?1)", [version]).unwrap();
+        db.execute(
+            "INSERT INTO tasks(position,task,fingerprint,priority,status) VALUES (9,?1,?2,2,0)",
+            params![task, &[7u8; 32][..]],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn migrates_v1_preserving_binding_and_position() {
+        let root = tempfile::tempdir().unwrap();
+        let task = TaskId::new(1).unwrap();
+        legacy(root.path(), &task_key(task), 1);
+        let journal = DynamicJournal::open(root.path(), 4).unwrap();
+        let records = journal.records().unwrap();
+        assert_eq!(records[0].fingerprint, [7; 32]);
+        assert_eq!(records[0].priority, Priority::High);
+        journal.transition(task, DynamicStatus::Pending, DynamicStatus::Paused).unwrap();
+        drop(journal);
+        let db = Connection::open(root.path().join("dynamic.sqlite3")).unwrap();
+        let version: i64 = db.query_row("SELECT version FROM meta", [], |r| r.get(0)).unwrap();
+        let position: i64 = db.query_row("SELECT position FROM tasks", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 2);
+        assert_eq!(position, 9);
+        drop(db);
+        let journal = DynamicJournal::open(root.path(), 4).unwrap();
+        assert_eq!(journal.records().unwrap()[0].status, DynamicStatus::Paused);
+    }
+
+    #[test]
+    fn invalid_legacy_migration_rolls_back() {
+        let root = tempfile::tempdir().unwrap();
+        legacy(root.path(), "wrong", 1);
+        assert!(DynamicJournal::open(root.path(), 4).is_err());
+        let db = Connection::open(root.path().join("dynamic.sqlite3")).unwrap();
+        let version: i64 = db.query_row("SELECT version FROM meta", [], |r| r.get(0)).unwrap();
+        let task: String = db.query_row("SELECT task FROM tasks", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 1);
+        assert_eq!(task, "wrong");
+    }
+
+    #[test]
+    fn refuses_future_schema_and_recovers_pause_intent_conservatively() {
+        let root = tempfile::tempdir().unwrap();
+        legacy(root.path(), &task_key(TaskId::new(1).unwrap()), 3);
+        assert!(DynamicJournal::open(root.path(), 4).is_err());
+
+        let root = tempfile::tempdir().unwrap();
+        let a = TaskId::new(1).unwrap();
+        let b = TaskId::new(2).unwrap();
+        let journal = DynamicJournal::open(root.path(), 4).unwrap();
+        journal.insert(a, [1; 32], Priority::Normal).unwrap();
+        journal.insert(b, [2; 32], Priority::Normal).unwrap();
+        journal.transition(a, DynamicStatus::Pending, DynamicStatus::Paused).unwrap();
+        journal.reprioritize(a, Priority::High).unwrap();
+        journal.transition(b, DynamicStatus::Pending, DynamicStatus::Running).unwrap();
+        journal.transition(b, DynamicStatus::Running, DynamicStatus::Pausing).unwrap();
+        assert!(journal.transition(b, DynamicStatus::Pausing, DynamicStatus::Pending).is_err());
+        drop(journal);
+        let journal = DynamicJournal::open(root.path(), 4).unwrap();
+        let records = journal.records().unwrap();
+        assert_eq!(records[0].status, DynamicStatus::Paused);
+        assert_eq!(records[0].priority, Priority::High);
+        assert_eq!(records[1].status, DynamicStatus::NeedsReview);
+        journal.transition(a, DynamicStatus::Paused, DynamicStatus::Pending).unwrap();
+        assert_eq!(journal.records().unwrap()[0].status, DynamicStatus::Pending);
+    }
+
 }

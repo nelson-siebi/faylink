@@ -78,3 +78,6 @@
 
 ## Unreleased — live desktop progress
 - Bounded latest per-task observation, additive control progress command, typed client and queue model updates.
+
+## Unreleased — pause journal foundation
+- Transactional v1-to-v2 dynamic queue migration and explicit pause intent states.

@@ -112,3 +112,5 @@ ADR-021 V0.5 seed branch: desktop-model crate with bounded authoritative reconci
 ADR-022 V0.5 candidate: bounded coalesced latest per-task progress slot, additive authenticated progress operation and typed SDK, desktop row update; CI pending.
 
 Progress candidate 679aa7b: Windows/Linux Clippy and tests passed, including real progress and protocol tests (CI 53113545538); only rustfmt failed. Exact Windows formatting applied. macOS pending.
+
+ADR-023 storage candidate: transactional v1->v2 migration with validated bounded rows, Pausing/Paused and conservative crash recovery. Runtime wiring next; no public pause API yet.
