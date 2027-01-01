@@ -162,3 +162,5 @@ Validation checkpoint: f93f1eb CI 53192020568 all Windows/Linux checks and extra
 ADR-039 candidate: opt-in desktop auto-review of browser proposals through event loop, bounded atomic single-slot claim, user confirms URL and destination; original browser transfer unchanged. Unit fixture passes, real GUI transfer fixture extended. Automatic destructive cancellation deliberately absent.
 
 ADR-040 candidate: optional clear finite same-origin HLS MPEG-TS CLI via existing Rust batch engine, strict parser and no-clobber assembly. Local parser/assembly fixtures pass; hosted exact-byte Rust integration pending. See MEDIA_CANDIDATE.md. DASH, live, protected content, playback validation and GUI integration are not implemented.
+
+ADR-041 candidate: optional anonymous FTP and explicit FTPS CLI, TLS certificate verification, plaintext opt-in, bounded transfer and no-clobber publication. Mock fixtures pass; real FTP/TLS interoperability and core/desktop integration pending. See FTP_CANDIDATE.md.

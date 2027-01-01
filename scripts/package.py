@@ -75,11 +75,13 @@ def package(binary, output, commit, *, system=None, machine=None, desktop_bridge
             shutil.copyfile(ROOT / "scripts" / "desktop.py", staging / "desktop.py")
             shutil.copyfile(ROOT / "scripts" / "local_catalog.py", staging / "local_catalog.py")
             shutil.copyfile(ROOT / "scripts" / "media_hls.py", staging / "media_hls.py")
+            shutil.copyfile(ROOT / "scripts" / "protocol_ftp.py", staging / "protocol_ftp.py")
             shutil.copyfile(ROOT / "scripts" / "native_notices.py", staging / "native_notices.py")
             shutil.copyfile(ROOT / "scripts" / "install.py", staging / "install.py")
             shutil.copyfile(ROOT / "docs" / "INSTALL_CANDIDATE.md", staging / "INSTALL_CANDIDATE.md")
             shutil.copyfile(ROOT / "docs" / "DESKTOP_CANDIDATE.md", staging / "DESKTOP_CANDIDATE.md")
             shutil.copyfile(ROOT / "docs" / "MEDIA_CANDIDATE.md", staging / "MEDIA_CANDIDATE.md")
+            shutil.copyfile(ROOT / "docs" / "FTP_CANDIDATE.md", staging / "FTP_CANDIDATE.md")
             metadata["desktop"] = {
                 "bridge": bridge_name,
                 "bridge_sha256": digest(bridge),

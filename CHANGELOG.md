@@ -129,3 +129,6 @@
 
 ### Authorized HLS candidate
 - Optional clear MPEG-TS HLS VOD CLI uses existing HTTP batch engine with strict parser and no-clobber assembly; synthetic fixtures included. Hosted integration pending.
+
+### FTP candidate
+- Optional anonymous FTP and explicit FTPS CLI with plaintext opt-in, byte limit and atomic no-clobber publication. Mock fixtures only; integration pending.
