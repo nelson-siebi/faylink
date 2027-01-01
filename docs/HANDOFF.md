@@ -16,3 +16,5 @@ ADR-008 candidate (branch v0.3-progress): optional bounded progress bus, real HT
 ADR-009 candidate on v0.3-progress: shared origin cooldown, cancellable copy and publication, simulated disk-full error and recovery tests. Validate the latest exact CI; actual disk-full and atomic output/journal consistency remain open. Next: dynamic in-process control and eventually authenticated local IPC.
 
 ADR-010 candidate in v0.3-progress: in-process typed command actor for dynamic queue, single active download, status and cancellation/priority control. Dynamic registry is volatile; persistent finite batch remains separate. Validate latest CI and continue with parallel service scheduler and durable queue before IPC.
+
+CI note: queue push CI 53058079754 is fully green; separate PR CI had macOS in progress and default branch promotion was blocked. Latest candidate branch v0.3-progress contains three new implementation commits and the follow-up fixes; check exact head CI before promotion.

@@ -308,9 +308,11 @@ fn cancelled_finalization_keeps_checkpoint_available_for_republication() {
     let e = s.epoch().unwrap();
     s.claim(e, 1, range(0, 8)).unwrap();
     s.write_at(e, 1, range(0, 8), b"abcdefgh").unwrap();
-    s.commit_checkpoint(&cp(e, 2, TaskState::Verifying, vec![range(0, 8)]))
+    s.commit_checkpoint(&cp(e, 2, TaskState::Downloading, vec![range(0, 8)]))
         .unwrap();
     s.release(e, 1).unwrap();
+    s.commit_checkpoint(&cp(e, 3, TaskState::Verifying, vec![range(0, 8)]))
+        .unwrap();
     let dest = root.path().join("recover.bin");
     let cancel = Cancellation::default();
     cancel.cancel();

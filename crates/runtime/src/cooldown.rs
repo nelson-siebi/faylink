@@ -39,7 +39,11 @@ impl Cooldown {
         Ok(())
     }
 
-    pub(crate) fn remaining(&self, origin: &str, maximum: Duration) -> Result<Duration, RuntimeError> {
+    pub(crate) fn remaining(
+        &self,
+        origin: &str,
+        maximum: Duration,
+    ) -> Result<Duration, RuntimeError> {
         let now = Instant::now();
         let mut deadlines = self.deadlines.lock().map_err(|_| RuntimeError::Worker)?;
         deadlines.retain(|_, value| value.is_none_or(|end| end > now));
@@ -81,7 +85,8 @@ mod tests {
             Err(RuntimeError::Transfer(DownloadError::RetryDeferred))
         ));
         assert_eq!(gate.remaining("b", maximum).unwrap(), Duration::ZERO);
-        gate.observe("b", &DownloadError::RetryDeferred.into()).unwrap();
+        gate.observe("b", &DownloadError::RetryDeferred.into())
+            .unwrap();
         assert!(gate.remaining("b", maximum).is_err());
     }
 }

@@ -1,7 +1,7 @@
 //! Fresh single-stream downloads for sources that cannot safely resume ranges.
 use crate::{
-    blocking, progress::Reporter, DownloadJob, DownloadReport, ProgressPhase, Runtime, RuntimeError,
-    TransferMode,
+    blocking, progress::Reporter, DownloadJob, DownloadReport, ProgressPhase, Runtime,
+    RuntimeError, TransferMode,
 };
 use faylink_contracts::{Cancellation, SourceMetadata, TransferRequest};
 use faylink_domain::DownloadError;

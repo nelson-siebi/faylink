@@ -53,7 +53,7 @@ Storage limits: known-size strong-validator transfers only; blocking serialized 
 Runtime limits: checkpoint batching, bounded retries and global/per-origin limits within a single scheduler. No resumable sequential path, progress UI, graceful CLI signal handler, cross-process scheduler. The candidate adds a shared application-read rate cap, not a wire-level or system-wide limiter. No atomic DB Completed/final-file protocol; verified partials remain until a future cleanup policy.
 
 ## 2027-01-01 — progress event candidate
-- Previous queue commit 5a76a2b: CI 53058079754 green Linux and Windows (format, Clippy, tests, release stress on Linux); macOS still running at last check.
+- Previous queue commit 5a76a2b: CI 53058079754 green Linux and Windows (format, Clippy, tests, release stress on Linux); macOS also passed; push CI fully green. Separate PR CI 53058084555 was still running macOS at last check; main promotion was blocked pending this check.
 - ADR-008: per-task bounded progress observation, attempt/phase transitions, durable ranged checkpoints versus temporary sequential data, coalesced updates. Unit and real HTTP tests added for lag, retries, cancellation and both transfer modes. Rust validation pending CI; local toolchain unavailable.
 - Event stream is best effort, not authoritative queue state. No daemon/API or UI.
 
@@ -65,3 +65,8 @@ Runtime limits: checkpoint batching, bounded retries and global/per-origin limit
 ## 2027-01-01 — in-process control candidate
 - Typed local service handle: bounded live queue, stable priority dispatch, cancellation, terminal history, explicit forgetting and shutdown. It does not expose a server or store its registry persistently. Single active task (parallel ranged workers permitted); existing multi-task batch scheduler remains available.
 - Real HTTP integration test submits tasks during an active transfer, changes dispatch priority, cancels and forgets a queued task, rejects overflow and shuts down. Hosted Rust CI required.
+
+### Validation follow-up
+- ADR-008 commit 760fda0: Linux and Windows compile, Clippy and Rust/Python tests passed; rustfmt reported one import wrap, corrected in follow-up.
+- ADR-009 commit 0da53ff: Windows and Linux test failure on cancellation-republication fixture (attempted Verifying while a lease remained active); fix commits Downloading checkpoint then releases lease before Verifying. Cooldown/other runtime tests passed on Windows; formatting from CI applied.
+- Latest service and corrected storage candidate remain subject to exact hosted CI. Do not treat this branch as a release.
