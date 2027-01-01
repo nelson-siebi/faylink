@@ -122,3 +122,5 @@ ADR-024 candidate: protocol v2 negotiation, authenticated pause/resume via trust
 ADR-025: desktop observed-rate and payload-ETA module, configurable bounded sampling and stale/retry resets. CI pending.
 
 Validation: V0.4 commit 752525f passed all three OS in CI 53113146386 and was fast-forwarded to main. Progress commit f8c26b3 passed all OS. Pause journal ef2a428 and actor eb4b886 passed non-format checks on all OS; exact rustfmt applied. V2 negotiation and metrics awaiting exact CI.
+
+ADR-026: bounded desktop notification model with explicit policy, authoritative transitions and overflow tracking. CI pending; native delivery not implemented.

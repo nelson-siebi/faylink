@@ -90,3 +90,6 @@
 
 ## Unreleased — observed transfer metrics
 - Bounded configurable rate sampling and remaining payload ETA, reset on pause/retry/disconnection.
+
+## Unreleased — desktop notices
+- Configurable bounded state-transition notifications and duplicate/reconnect suppression.

@@ -5,7 +5,9 @@ use faylink_runtime::client::{ClientSnapshot, ClientState};
 use std::{collections::BTreeMap, time::Instant};
 
 pub mod metrics;
+pub mod notifications;
 use metrics::{RatePolicy, TransferMeter, TransferMetrics};
+use notifications::{Notice, NoticePolicy, NoticeQueue};
 
 pub const MAX_ROWS: usize = 1024;
 
@@ -59,6 +61,7 @@ pub struct QueueModel {
     pause_supported: bool,
     rate_policy: RatePolicy,
     meters: BTreeMap<u128, TransferMeter>,
+    notices: NoticeQueue,
 }
 
 fn group(state: ClientState) -> QueueFilter {
@@ -107,6 +110,13 @@ impl QueueModel {
         self.meters.retain(|key, _| {
             next.get(key).is_some_and(|row| row.state == ClientState::Running)
         });
+        if was_fresh {
+            for (key, row) in &next {
+                if let Some(previous) = self.rows.get(key) {
+                    self.notices.transition(row.task, previous.state, row.state);
+                }
+            }
+        }
         self.rows = next;
         self.fresh = true;
         Ok(())
@@ -135,8 +145,19 @@ impl QueueModel {
             .entry(task.get())
             .or_insert_with(|| TransferMeter::new(policy))
             .observe(snapshot.state, snapshot.progress, observed_at);
+        self.notices.transition(task, row.state, snapshot.state);
         *row = snapshot;
         true
+    }
+
+    /// Replacing the policy intentionally clears already queued notices.
+    pub fn set_notice_policy(&mut self, policy: NoticePolicy) {
+        self.notices = NoticeQueue::new(policy);
+    }
+
+    /// Returns notices plus the number lost to the bounded delivery queue.
+    pub fn take_notices(&mut self) -> (Vec<Notice>, u64) {
+        self.notices.drain()
     }
 
     pub fn set_rate_policy(&mut self, policy: RatePolicy) {
@@ -327,6 +348,40 @@ mod tests {
         assert_eq!(model.actions(id(3)), Actions::default());
         model.disconnected();
         assert!(!model.actions(id(2)).resume);
+    }
+
+    #[test]
+    fn notifications_use_authoritative_transitions_without_reconnect_storm() {
+        use crate::notifications::NoticeKind;
+        let mut model = QueueModel::default();
+        model.reconcile(vec![row(1, ClientState::Completed, Priority::Normal)]).unwrap();
+        assert!(model.take_notices().0.is_empty());
+        model.reconcile(vec![row(1, ClientState::Running, Priority::Normal)]).unwrap();
+        model.update_progress(id(1), row(1, ClientState::Completed, Priority::Normal));
+        assert_eq!(model.take_notices().0[0].kind, NoticeKind::Completed);
+        model.reconcile(vec![row(1, ClientState::Completed, Priority::Normal)]).unwrap();
+        assert!(model.take_notices().0.is_empty());
+        model.disconnected();
+        model.reconcile(vec![row(1, ClientState::Failed, Priority::Normal)]).unwrap();
+        assert!(model.take_notices().0.is_empty());
+    }
+
+    #[test]
+    fn notice_queue_is_bounded_and_reports_overflow() {
+        let mut model = QueueModel::default();
+        model.set_notice_policy(NoticePolicy::new(1, true, true, false).unwrap());
+        model.reconcile(vec![
+            row(1, ClientState::Running, Priority::Normal),
+            row(2, ClientState::Running, Priority::Normal),
+        ]).unwrap();
+        model.reconcile(vec![
+            row(1, ClientState::Completed, Priority::Normal),
+            row(2, ClientState::Failed, Priority::Normal),
+        ]).unwrap();
+        let (notices, dropped) = model.take_notices();
+        assert_eq!(dropped, 1);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].task, id(2));
     }
 
 }

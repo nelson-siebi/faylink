@@ -70,3 +70,5 @@ ADR-024 candidate: v2 list handshake with explicit v1 fallback, pause/resume com
 ADR-025 candidate: crates/desktop-model/src/metrics.rs with deterministic sample tests; rate/ETA hidden for stale/paused/unknown data. CI pending.
 
 V0.4 752525f is now on main, all three CI jobs green. V0.5 f8c26b3 green; migration/actor tests passed apart from formatting. Latest V2/metrics candidate pending.
+
+ADR-026 candidate: model notices from authoritative task state, coalesced and bounded; frontend delivery next.

@@ -62,3 +62,5 @@ ADR-023 actor candidate; next versioned control API and desktop capability negot
 ADR-024: v2 control and client capability negotiation; next verify full matrix, sequential restart and completion race tests, then desktop speed/ETA.
 
 ADR-025: real observed-rate/ETA model; next graphical presentation and notifications after CI.
+
+ADR-026: notification state model; next graphical shell with real engine integration and in-app delivery.

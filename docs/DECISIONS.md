@@ -81,3 +81,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-024: protocol v2 pause/resume with read-only negotiation and explicit legacy capabilities.
 
 - ADR-025: bounded attempt-local observed transfer statistics, no invented wire throughput.
+
+- ADR-026: bounded task-state notices, no reconnect storm or remote delivery dependency.
