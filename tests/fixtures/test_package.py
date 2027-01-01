@@ -43,6 +43,26 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(meta["commit"], "a" * 40)
                 self.assertTrue(meta["candidate"])
 
+    def test_desktop_archive_has_bridge_and_launcher(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "engine"
+            bridge = root / "bridge"
+            binary.write_bytes(b"engine")
+            bridge.write_bytes(b"bridge")
+            archive, _ = packager.package(
+                binary, root / "out", "b" * 40,
+                system="linux", machine="x86_64", desktop_bridge=bridge
+            )
+            with tarfile.open(archive) as tar:
+                meta = json.loads(tar.extractfile("BUILD.json").read())
+                name = meta["desktop"]["bridge"]
+                self.assertEqual(tar.getmember(name).mode, 0o755)
+                self.assertEqual(tar.extractfile(name).read(), b"bridge")
+                self.assertEqual(meta["desktop"]["bridge_sha256"], hashlib.sha256(b"bridge").hexdigest())
+                launcher = tar.extractfile("desktop.py").read()
+                self.assertEqual(meta["desktop"]["launcher_sha256"], hashlib.sha256(launcher).hexdigest())
+
     def test_reject_invalid_commit(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -99,3 +99,6 @@
 
 ## Unreleased — desktop candidate
 - Optional lightweight Tk shell with actual engine actions and progress, process integration tests.
+
+## Unreleased — desktop candidate archives
+- Native artifacts include the bridge, launcher and hashes when all runner checks pass.

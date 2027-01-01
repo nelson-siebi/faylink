@@ -33,3 +33,16 @@ source-entry workflow, no native notification service, one selected detail
 poll, no accessibility or visual OS test yet. Python syntax and fixture tests
 are local; actual bridge transfer test runs on the three hosted CI runners.
 Do not claim a graphical production release until native UI acceptance tests.
+
+## Running an extracted candidate archive
+
+Validated V0.5 CI archives include the engine, bridge and desktop.py. Verify
+the archive SHA-256, extract it, then invoke from that directory:
+
+```sh
+python desktop.py --bridge ./faylink-desktop-bridge --engine ./faylink --manifest authorized.tsv --queue-state queue
+```
+
+On Windows use faylink-desktop-bridge.exe and faylink.exe. Python with Tkinter
+is still required. These are unsigned candidate ZIP/tar.gz archives, not
+self-contained installers; BUILD.json also contains the bridge/launcher hashes.

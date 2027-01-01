@@ -130,3 +130,5 @@ ADR-027: local Rust presentation bridge candidate connects async SDK, queue mode
 ADR-027 first optional Tk desktop shell implemented, with actual Rust bridge process transfer test in CI. GUI not visually validated in this headless environment.
 
 Validation: V2, metrics and notification tests passed on Windows (CI 53153233315), only formatting failed. Exact CI hunks applied. Additional sequential restart and pre-existing destination tests added; desktop bridge exact run pending.
+
+V0.5 candidate packaging includes desktop bridge and launcher, docs and separate SHA-256 metadata; CI verification pending.
