@@ -1050,20 +1050,43 @@ async fn control_protocol_authenticates_and_rejects_untrusted_inputs() {
     let request = |version, token: &str, command: Value| {
         serde_json::to_vec(&json!({
             "version": version, "request_id": 42, "token": token, "command": command
-        })).unwrap()
+        }))
+        .unwrap()
     };
     let control = &control;
     let send = |frame: Vec<u8>| async move {
         let bytes = control.handle_frame(&frame).await;
         serde_json::from_slice::<Value>(&bytes).unwrap()
     };
-    let denied = send(request(1, &"08".repeat(32), json!({"op":"submit","task":task}))).await;
+    let denied = send(request(
+        1,
+        &"08".repeat(32),
+        json!({"op":"submit","task":task}),
+    ))
+    .await;
     assert_eq!(denied["code"], "unauthorized");
     assert!(service.list().await.unwrap().is_empty());
-    assert_eq!(send(request(2, &token, json!({"op":"list"}))).await["code"], "unsupported_version");
-    assert_eq!(send(request(1, &token, json!({"op":"status","task":"invalid"}))).await["code"], "invalid_id");
-    assert_eq!(send(request(1, &token, json!({"op":"submit","task":task,"url":"http://example.test"}))).await["code"], "invalid_frame");
-    assert_eq!(send(vec![0; MAX_REQUEST_BYTES + 1]).await["code"], "invalid_frame");
+    assert_eq!(
+        send(request(2, &token, json!({"op":"list"}))).await["code"],
+        "unsupported_version"
+    );
+    assert_eq!(
+        send(request(1, &token, json!({"op":"status","task":"invalid"}))).await["code"],
+        "invalid_id"
+    );
+    assert_eq!(
+        send(request(
+            1,
+            &token,
+            json!({"op":"submit","task":task,"url":"http://example.test"})
+        ))
+        .await["code"],
+        "invalid_frame"
+    );
+    assert_eq!(
+        send(vec![0; MAX_REQUEST_BYTES + 1]).await["code"],
+        "invalid_frame"
+    );
     let accepted = send(request(1, &token, json!({"op":"submit","task":task}))).await;
     assert_eq!(accepted["status"], "ok");
     let listed = send(request(1, &token, json!({"op":"list"}))).await;
@@ -1090,8 +1113,12 @@ async fn private_framed_control_roundtrip_and_oversize_rejection() {
     });
     let frame = serde_json::to_vec(&serde_json::json!({
         "version":1,"request_id":1,"token":"09".repeat(32),"command":{"op":"list"}
-    })).unwrap();
-    client.write_all(&(frame.len() as u32).to_be_bytes()).await.unwrap();
+    }))
+    .unwrap();
+    client
+        .write_all(&(frame.len() as u32).to_be_bytes())
+        .await
+        .unwrap();
     client.write_all(&frame).await.unwrap();
     let size = client.read_u32().await.unwrap() as usize;
     assert!((1..=MAX_RESPONSE_BYTES).contains(&size));
@@ -1100,7 +1127,10 @@ async fn private_framed_control_roundtrip_and_oversize_rejection() {
     let value: serde_json::Value = serde_json::from_slice(&response).unwrap();
     assert_eq!(value["status"], "ok");
     assert_eq!(value["tasks"], serde_json::json!([]));
-    client.write_all(&((MAX_REQUEST_BYTES + 1) as u32).to_be_bytes()).await.unwrap();
+    client
+        .write_all(&((MAX_REQUEST_BYTES + 1) as u32).to_be_bytes())
+        .await
+        .unwrap();
     let error = server_task.await.unwrap().unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     service.shutdown().await.unwrap();
@@ -1111,10 +1141,14 @@ async fn private_framed_control_roundtrip_and_oversize_rejection() {
 #[tokio::test]
 async fn unix_private_socket_checks_permissions_and_serves_real_peer() {
     use faylink_runtime::{
-        control::LocalControl, framing::FramePolicy, unix_control::PrivateUnixControl, ServiceHandle,
+        control::LocalControl, framing::FramePolicy, unix_control::PrivateUnixControl,
+        ServiceHandle,
     };
     use std::os::unix::fs::PermissionsExt;
-    use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::UnixStream};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::UnixStream,
+    };
     let root = tempdir().unwrap();
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o755)).unwrap();
     assert!(PrivateUnixControl::bind(root.path()).is_err());
@@ -1122,16 +1156,19 @@ async fn unix_private_socket_checks_permissions_and_serves_real_peer() {
     let endpoint = PrivateUnixControl::bind(root.path()).unwrap();
     let path = endpoint.path().to_owned();
     assert!(PrivateUnixControl::bind(root.path()).is_err());
-    assert_eq!(fs::symlink_metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        fs::symlink_metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     let (service, worker) = ServiceHandle::start(runtime(1), 4).unwrap();
     let control = LocalControl::new(service.clone(), None, [11; 32], 2).unwrap();
-    let server = tokio::spawn(async move {
-        endpoint.serve_one(&control, FramePolicy::default()).await
-    });
+    let server =
+        tokio::spawn(async move { endpoint.serve_one(&control, FramePolicy::default()).await });
     let mut client = UnixStream::connect(&path).await.unwrap();
     let frame = serde_json::to_vec(&serde_json::json!({
         "version":1,"request_id":1,"token":"0b".repeat(32),"command":{"op":"list"}
-    })).unwrap();
+    }))
+    .unwrap();
     client.write_u32(frame.len() as u32).await.unwrap();
     client.write_all(&frame).await.unwrap();
     let size = client.read_u32().await.unwrap() as usize;

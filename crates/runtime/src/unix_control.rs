@@ -4,8 +4,7 @@ use crate::{
     framing::{serve_private_stream, FramePolicy},
 };
 use std::{
-    fs,
-    io,
+    fs, io,
     os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
 };

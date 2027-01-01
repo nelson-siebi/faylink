@@ -1,8 +1,8 @@
 //! Single-task local composition; transports, planning and persistence stay separate.
 //! No server-facing API. Source and paths must be authorized by the local caller.
 mod bandwidth;
-mod cooldown;
 pub mod control;
+mod cooldown;
 pub mod framing;
 mod persistent;
 mod policy;

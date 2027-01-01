@@ -31,11 +31,22 @@ struct Request {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
     List,
-    Submit { task: String },
-    Status { task: String },
-    Cancel { task: String },
-    Reprioritize { task: String, priority: WirePriority },
-    Forget { task: String },
+    Submit {
+        task: String,
+    },
+    Status {
+        task: String,
+    },
+    Cancel {
+        task: String,
+    },
+    Reprioritize {
+        task: String,
+        priority: WirePriority,
+    },
+    Forget {
+        task: String,
+    },
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -162,7 +173,9 @@ fn encode(request_id: Option<u32>, body: Body) -> Vec<u8> {
     serde_json::to_vec(&Response {
         version: CONTROL_VERSION,
         request_id,
-        body: Body::Error { code: Code::ResponseTooLarge },
+        body: Body::Error {
+            code: Code::ResponseTooLarge,
+        },
     })
     .expect("fixed error schema")
 }
@@ -205,33 +218,62 @@ impl LocalControl {
         if token == [0; 32] || !(1..=64).contains(&max_in_flight) {
             return None;
         }
-        Some(Self { service, resolver, token, in_flight: Semaphore::new(max_in_flight) })
+        Some(Self {
+            service,
+            resolver,
+            token,
+            in_flight: Semaphore::new(max_in_flight),
+        })
     }
 
     /// One complete JSON frame. The transport must enforce length before
     /// allocating it, enforce deadlines and never expose this to the network.
     pub async fn handle_frame(&self, frame: &[u8]) -> Vec<u8> {
         if frame.len() > MAX_REQUEST_BYTES {
-            return encode(None, Body::Error { code: Code::InvalidFrame });
+            return encode(
+                None,
+                Body::Error {
+                    code: Code::InvalidFrame,
+                },
+            );
         }
         let Ok(_permit) = self.in_flight.try_acquire() else {
             return encode(None, Body::Error { code: Code::Busy });
         };
         let request: Request = match serde_json::from_slice(frame) {
             Ok(request) => request,
-            Err(_) => return encode(None, Body::Error { code: Code::InvalidFrame }),
+            Err(_) => {
+                return encode(
+                    None,
+                    Body::Error {
+                        code: Code::InvalidFrame,
+                    },
+                )
+            }
         };
-        let authenticated = token_bytes(&request.token)
-            .is_some_and(|token| bool::from(self.token.ct_eq(&token)));
+        let authenticated =
+            token_bytes(&request.token).is_some_and(|token| bool::from(self.token.ct_eq(&token)));
         if !authenticated {
-            return encode(None, Body::Error { code: Code::Unauthorized });
+            return encode(
+                None,
+                Body::Error {
+                    code: Code::Unauthorized,
+                },
+            );
         }
         let id = Some(request.request_id);
         if request.version != CONTROL_VERSION {
-            return encode(id, Body::Error { code: Code::UnsupportedVersion });
+            return encode(
+                id,
+                Body::Error {
+                    code: Code::UnsupportedVersion,
+                },
+            );
         }
         let body = match self.dispatch(request.command).await {
-            Ok(tasks) => Body::Ok { tasks: tasks.into_iter().map(TaskView::from).collect() },
+            Ok(tasks) => Body::Ok {
+                tasks: tasks.into_iter().map(TaskView::from).collect(),
+            },
             Err(code) => Body::Error { code },
         };
         encode(id, body)
@@ -243,7 +285,10 @@ impl LocalControl {
             Operation::Submit { task } => {
                 let id = task_id(&task)?;
                 let resolver = self.resolver.as_ref().ok_or(Code::ResolverUnavailable)?;
-                let job = resolver.resolve(id).await.map_err(|_| Code::SourceRejected)?;
+                let job = resolver
+                    .resolve(id)
+                    .await
+                    .map_err(|_| Code::SourceRejected)?;
                 if job.spec.id != id {
                     return Err(Code::SourceRejected);
                 }
@@ -252,7 +297,9 @@ impl LocalControl {
             Operation::Status { task } => self.service.status(task_id(&task)?).await?,
             Operation::Cancel { task } => self.service.cancel(task_id(&task)?).await?,
             Operation::Reprioritize { task, priority } => {
-                self.service.reprioritize(task_id(&task)?, priority.into()).await?
+                self.service
+                    .reprioritize(task_id(&task)?, priority.into())
+                    .await?
             }
             Operation::Forget { task } => self.service.forget(task_id(&task)?).await?,
         };

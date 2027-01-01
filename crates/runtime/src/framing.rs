@@ -44,14 +44,13 @@ async fn read_frame(stream: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<
     Ok(Some(frame))
 }
 
-async fn write_frame(
-    stream: &mut (impl AsyncWrite + Unpin),
-    response: &[u8],
-) -> io::Result<()> {
+async fn write_frame(stream: &mut (impl AsyncWrite + Unpin), response: &[u8]) -> io::Result<()> {
     if response.is_empty() || response.len() > MAX_RESPONSE_BYTES {
         return Err(io::Error::from(io::ErrorKind::InvalidData));
     }
-    stream.write_all(&(response.len() as u32).to_be_bytes()).await?;
+    stream
+        .write_all(&(response.len() as u32).to_be_bytes())
+        .await?;
     stream.write_all(response).await?;
     stream.flush().await
 }

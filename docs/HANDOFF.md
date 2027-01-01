@@ -32,3 +32,5 @@ ADR-013 candidate: transport-independent LocalControl v1, strict JSON and inject
 ADR-014: private duplex framing driver with length and deadline limits, integration test. Next OS-protected socket/pipe adapter, token lifecycle and process-level tests; do not expose this protocol publicly.
 
 ADR-015 candidate: Unix-only PrivateUnixControl socket adapter and integration test. Caller supplies trusted existing private directory, random capability and session lifetime. Windows named pipe, executable and process integration next. Do not expose public network listener.
+
+ADR-013–015 combined 043bcf2 passed Linux and Windows compile, lint and tests (CI 53069401908), apart from rustfmt. Follow-up applies exact CI formatting. Verify corrected head and macOS results.
