@@ -323,7 +323,15 @@ impl LocalControl {
 
     async fn dispatch(&self, command: Operation) -> Result<Vec<TaskView>, Code> {
         let snapshot = match command {
-            Operation::List => return Ok(self.service.list().await?.into_iter().map(TaskView::from).collect()),
+            Operation::List => {
+                return Ok(self
+                    .service
+                    .list()
+                    .await?
+                    .into_iter()
+                    .map(TaskView::from)
+                    .collect())
+            }
             Operation::Progress { task } => {
                 let value = self.service.progress(task_id(&task)?).await?;
                 let mut view = TaskView::from(value.snapshot);

@@ -54,3 +54,5 @@ Validation checkpoint: d49bd48 CI 53071081126 Linux/Windows Clippy and tests pas
 ADR-021 V0.5 seed: crates/desktop-model; consumes actual SDK snapshots, no invented controls. Validate V0.4 separately and rebase/merge without losing its future fixes.
 
 ADR-022: service progress polling and typed SDK; no progress values in legacy list/status (strict SDK compatibility), desktop model accepts matching fresh responses. Validate exact hosted CI; pause/resume next.
+
+ADR-023 planned: do not confuse pause and cancel. See migration, publication race and recovery acceptance criteria before implementation.

@@ -82,7 +82,10 @@ impl QueueModel {
                 return Err(RefreshError::Duplicate);
             }
         }
-        if self.selected.is_some_and(|id| !next.contains_key(&id.get())) {
+        if self
+            .selected
+            .is_some_and(|id| !next.contains_key(&id.get()))
+        {
             self.selected = None;
         }
         self.rows = next;
