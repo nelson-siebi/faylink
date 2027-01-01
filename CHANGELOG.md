@@ -45,3 +45,6 @@
 
 ## Unreleased — parallel dynamic service
 - Shared worker quotas across both dispatchers; configurable parallel active tasks, origin-local and global reservations, individual cancellation and join tracking.
+
+## Unreleased — persistent dynamic queue
+- Optional SQLite-backed service registry with recoverable pending metadata, durable priority and cancellation, source rebinding, list and terminal snapshots, ambiguous-output review.

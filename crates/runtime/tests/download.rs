@@ -924,3 +924,69 @@ async fn parallel_service_shares_global_and_origin_reservations() {
     assert!(b.peak.load(SeqCst) <= 2);
     assert_eq!(global.active.load(SeqCst), 0);
 }
+
+#[tokio::test]
+async fn persistent_dynamic_service_rebinds_after_shutdown_and_checks_output() {
+    use faylink_runtime::{ServiceError, ServiceHandle, ServiceState};
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let journal = root.path().join("journal");
+    fs::create_dir(&journal).unwrap();
+    let slow = runtime(1).with_bandwidth_limit(Some(1024)).unwrap();
+    let (service, worker) = ServiceHandle::start_persistent(slow, 4, 1, journal.clone())
+        .await
+        .unwrap();
+    let first = f.job(root.path(), "/file?secret=test-secret-token", 1);
+    let first_id = first.spec.id;
+    service.submit(first).await.unwrap();
+    for id in 2..=3 {
+        service.submit(f.job(root.path(), "/file", id)).await.unwrap();
+    }
+    let second = TaskId::new(2).unwrap();
+    let third = TaskId::new(3).unwrap();
+    service.reprioritize(second, Priority::High).await.unwrap();
+    service.cancel(third).await.unwrap();
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+    let contents = fs::read(journal.join("dynamic.sqlite3")).unwrap();
+    assert!(!contents.windows(b"test-secret-token".len()).any(|w| w == b"test-secret-token"));
+
+    let (service, worker) = ServiceHandle::start_persistent(runtime(2), 4, 2, journal.clone())
+        .await
+        .unwrap();
+    assert_eq!(service.list().await.unwrap().len(), 3);
+    assert_eq!(service.status(first_id).await.unwrap().state, ServiceState::AwaitingSource);
+    assert_eq!(service.status(second).await.unwrap().priority, Priority::High);
+    assert_eq!(service.status(third).await.unwrap().state, ServiceState::Cancelled);
+    assert_eq!(
+        service.submit(f.job(root.path(), "/file?wrong", 1)).await,
+        Err(ServiceError::BindingMismatch)
+    );
+    let ambiguous = f.job(root.path(), "/file", 2);
+    fs::write(&ambiguous.destination, b"existing").unwrap();
+    service.submit(ambiguous).await.unwrap();
+    service.submit(f.job(root.path(), "/file?secret=test-secret-token", 1)).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let state = service.status(first_id).await.unwrap().state;
+            if matches!(state, ServiceState::Completed(_)) {
+                break;
+            }
+            assert!(matches!(state, ServiceState::Queued | ServiceState::Running));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(service.status(second).await.unwrap().state, ServiceState::NeedsReview);
+    assert_eq!(fs::read(f.job(root.path(), "/file", 2).destination).unwrap(), b"existing");
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+
+    let (service, worker) = ServiceHandle::start_persistent(runtime(1), 4, 1, journal)
+        .await
+        .unwrap();
+    assert_eq!(service.status(first_id).await.unwrap().state, ServiceState::CompletedPreviously);
+    service.forget(third).await.unwrap();
+    assert_eq!(service.status(third).await, Err(ServiceError::NotFound));
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+}

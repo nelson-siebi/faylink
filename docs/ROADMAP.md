@@ -30,3 +30,5 @@ ADR-010 builds an in-process control boundary with dynamic queue operations; nex
 ADR-011 candidate: parallel control service with shared reservation logic; next persist dynamic scheduling metadata and add local IPC contract.
 
 ADR-012 dynamic journal storage implemented as candidate; integrate with the parallel service.
+
+Dynamic persistence candidate wired into parallel service; next authenticated local API/IPC and authorized source resolver (automatic retrieval is not yet provided).

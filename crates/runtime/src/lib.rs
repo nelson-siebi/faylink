@@ -10,6 +10,7 @@ mod reservations;
 mod scheduler;
 mod sequential;
 mod service;
+mod service_journal;
 
 use bandwidth::Bandwidth;
 use cooldown::Cooldown;

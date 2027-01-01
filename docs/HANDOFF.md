@@ -22,3 +22,5 @@ CI note: queue push CI 53058079754 is fully green; separate PR CI had macOS in p
 ADR-011: parallel control service candidate, shared reservation policy with batch scheduler; verify hosted CI. Prior queue 5a76a2b is on main after push/PR CI green. Dynamic persistence and IPC are next.
 
 ADR-012 storage candidate: new dynamic_queue module with durable metadata and tests; wire to service commands, requiring trusted job rebinding on reopen.
+
+ADR-012 integration: ServiceHandle::start_persistent requires existing trusted journal directory. list() exposes AwaitingSource/CompletedPreviously/NeedsReview snapshots; submit matching job to rebind pending after restart. Explicit cancellation persists, orderly shutdown leaves pending tasks for reattachment. No raw URL/path persistence, no autonomous credential resolver. See integration test and await exact CI.

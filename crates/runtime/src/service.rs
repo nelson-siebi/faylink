@@ -1,10 +1,17 @@
 //! In-process bounded command service. No network listener or IPC.
-use crate::{reservations::Reservations, DownloadJob, DownloadReport, Runtime, RuntimeError};
+use crate::{
+    blocking,
+    reservations::Reservations,
+    service_journal::{binding, persist, Journal},
+    DownloadJob, DownloadReport, Runtime, RuntimeError,
+};
 use faylink_contracts::Cancellation;
 use faylink_domain::{DownloadError, Priority, TaskId};
+use faylink_storage::dynamic_queue::{DynamicJournal, DynamicRecord, DynamicStatus as DS};
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
+    sync::Arc,
 };
 use tokio::{
     sync::{mpsc, oneshot},
@@ -13,17 +20,20 @@ use tokio::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceState {
+    AwaitingSource,
     Queued,
     Running,
     Cancelling,
     Completed(DownloadReport),
+    CompletedPreviously,
+    NeedsReview,
     Cancelled,
     Failed,
 }
 
 impl ServiceState {
     fn terminal(self) -> bool {
-        matches!(self, Self::Completed(_) | Self::Cancelled | Self::Failed)
+        matches!(self, Self::Completed(_) | Self::CompletedPreviously | Self::Cancelled | Self::Failed | Self::NeedsReview)
     }
 }
 
@@ -42,6 +52,9 @@ pub enum ServiceError {
     NotFound,
     InvalidState,
     InvalidSource,
+    InvalidConfig,
+    BindingMismatch,
+    Storage,
 }
 
 type Response = Result<ServiceSnapshot, ServiceError>;
@@ -50,6 +63,7 @@ type Reply = oneshot::Sender<Response>;
 enum Command {
     Submit(Box<DownloadJob>, Reply),
     Status(TaskId, Reply),
+    List(oneshot::Sender<Vec<ServiceSnapshot>>),
     Priority(TaskId, Priority, Reply),
     Cancel(TaskId, Reply),
     Forget(TaskId, Reply),
@@ -81,8 +95,40 @@ impl ServiceHandle {
         let (commands, receiver) = mpsc::channel(capacity);
         let task = tokio::runtime::Handle::try_current()
             .ok()?
-            .spawn(run(runtime, receiver, capacity, reservations));
+            .spawn(run(runtime, receiver, capacity, reservations, None, HashMap::new()));
         Some((Self { commands }, task))
+    }
+
+    /// Reopen bounded metadata. Pending records await the same authorized
+    /// job binding; no URL or path is stored in the journal.
+    pub async fn start_persistent(
+        runtime: Runtime,
+        capacity: usize,
+        max_tasks: u32,
+        root: PathBuf,
+    ) -> Result<(Self, JoinHandle<()>), ServiceError> {
+        if !(1..=1024).contains(&capacity) {
+            return Err(ServiceError::InvalidConfig);
+        }
+        let reservations = Reservations::new(runtime.config, max_tasks)
+            .ok_or(ServiceError::InvalidConfig)?;
+        let (journal, records) = blocking(move || {
+            let journal = Arc::new(DynamicJournal::open(&root, capacity)?);
+            let records = journal.records()?;
+            Ok((journal, records))
+        })
+        .await
+        .map_err(|_| ServiceError::Storage)?;
+        let entries = records.into_iter().map(|record| (record.task, Entry::recovered(record))).collect();
+        let (commands, receiver) = mpsc::channel(capacity);
+        let task = tokio::spawn(run(runtime, receiver, capacity, reservations, Some(journal), entries));
+        Ok((Self { commands }, task))
+    }
+
+    pub async fn list(&self) -> Result<Vec<ServiceSnapshot>, ServiceError> {
+        let (reply, result) = oneshot::channel();
+        self.commands.send(Command::List(reply)).await.map_err(|_| ServiceError::Closed)?;
+        result.await.map_err(|_| ServiceError::Closed)
     }
 
     async fn request(&self, command: impl FnOnce(Reply) -> Command) -> Response {
@@ -129,9 +175,92 @@ impl ServiceHandle {
 
 struct Entry {
     job: Option<DownloadJob>,
-    destination: PathBuf,
+    destination: Option<PathBuf>,
+    fingerprint: Option<[u8; 32]>,
     origin: String,
     snapshot: ServiceSnapshot,
+}
+
+impl Entry {
+    fn recovered(record: DynamicRecord) -> Self {
+        let state = match record.status {
+            DS::Pending => ServiceState::AwaitingSource,
+            DS::Completed => ServiceState::CompletedPreviously,
+            DS::Cancelled => ServiceState::Cancelled,
+            DS::Failed => ServiceState::Failed,
+            _ => ServiceState::NeedsReview,
+        };
+        Self {
+            job: None,
+            destination: None,
+            fingerprint: Some(record.fingerprint),
+            origin: String::new(),
+            snapshot: ServiceSnapshot { task: record.task, priority: record.priority, state },
+        }
+    }
+}
+
+fn terminal_status(state: ServiceState) -> Option<DS> {
+    match state {
+        ServiceState::Completed(_) | ServiceState::CompletedPreviously => Some(DS::Completed),
+        ServiceState::Cancelled => Some(DS::Cancelled),
+        ServiceState::Failed => Some(DS::Failed),
+        ServiceState::NeedsReview => Some(DS::NeedsReview),
+        _ => None,
+    }
+}
+
+async fn destination_exists(destination: PathBuf) -> Result<bool, ServiceError> {
+    blocking(move || match std::fs::symlink_metadata(destination) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(DownloadError::Permission.into()),
+    }).await.map_err(|_| ServiceError::Storage)
+}
+
+async fn submit_job(
+    runtime: &Runtime,
+    entries: &mut HashMap<TaskId, Entry>,
+    queue: &mut VecDeque<TaskId>,
+    capacity: usize,
+    journal: &Journal,
+    job: DownloadJob,
+) -> Response {
+    let id = job.spec.id;
+    let existing = entries.get(&id);
+    if existing.is_some_and(|entry| entry.snapshot.state != ServiceState::AwaitingSource)
+        || entries.values().any(|entry| !entry.snapshot.state.terminal()
+            && entry.destination.as_ref() == Some(&job.destination))
+    {
+        return Err(ServiceError::Duplicate);
+    }
+    if existing.is_none() && entries.len() >= capacity {
+        return Err(ServiceError::Capacity);
+    }
+    let origin = runtime.adapter.origin_key(&job.source).map_err(|_| ServiceError::InvalidSource)?;
+    let fingerprint = if journal.is_some() { Some(binding(&job)?) } else { None };
+    let priority = if let Some(entry) = existing {
+        if entry.fingerprint != fingerprint {
+            return Err(ServiceError::BindingMismatch);
+        }
+        entry.snapshot.priority
+    } else {
+        if let Some(digest) = fingerprint {
+            let priority = job.spec.priority;
+            persist(journal, move |j| j.insert(id, digest, priority)).await?;
+        }
+        job.spec.priority
+    };
+    let snapshot = ServiceSnapshot { task: id, priority, state: ServiceState::Queued };
+    entries.insert(id, Entry {
+        destination: Some(job.destination.clone()),
+        fingerprint,
+        origin,
+        job: Some(job),
+        snapshot,
+    });
+    queue.push_back(id);
+    Ok(snapshot)
 }
 
 fn rank(priority: Priority) -> u8 {
@@ -147,6 +276,7 @@ struct Active {
     cancellation: Cancellation,
     origin: String,
     workers: u32,
+    user_cancelled: bool,
 }
 
 async fn run(
@@ -154,8 +284,9 @@ async fn run(
     mut receiver: mpsc::Receiver<Command>,
     capacity: usize,
     mut reservations: Reservations,
+    journal: Journal,
+    mut entries: HashMap<TaskId, Entry>,
 ) {
-    let mut entries: HashMap<TaskId, Entry> = HashMap::new();
     let mut queue: VecDeque<TaskId> = VecDeque::new();
     let mut workers = JoinSet::new();
     let mut active: HashMap<Id, Active> = HashMap::new();
@@ -179,6 +310,20 @@ async fn run(
             let id = queue.remove(position).expect("queued id");
             let entry = entries.get_mut(&id).expect("queued entry");
             let mut job = entry.job.take().expect("queued job");
+            if journal.is_some() {
+                match destination_exists(job.destination.clone()).await {
+                    Ok(false) => {}
+                    _ => {
+                        let _ = persist(&journal, move |j| j.transition(id, DS::Pending, DS::NeedsReview)).await;
+                        entry.snapshot.state = ServiceState::NeedsReview;
+                        continue;
+                    }
+                }
+                if persist(&journal, move |j| j.transition(id, DS::Pending, DS::Running)).await.is_err() {
+                    entry.snapshot.state = ServiceState::NeedsReview;
+                    continue;
+                }
+            }
             job.spec.priority = entry.snapshot.priority;
             entry.snapshot.state = ServiceState::Running;
             let cancellation = Cancellation::default();
@@ -192,6 +337,7 @@ async fn run(
                 cancellation,
                 origin: entry.origin.clone(),
                 workers: runtime.config.origin_workers(),
+                user_cancelled: false,
             };
             let handle = workers.spawn(async move { runtime.download(&job, &token).await });
             active.insert(handle.id(), reservation);
@@ -206,70 +352,75 @@ async fn run(
             command = receiver.recv(), if !closing => {
                 match command {
                     Some(Command::Submit(job, reply)) => {
-                        let id = job.spec.id;
-                        let result = if entries.contains_key(&id)
-                            || entries.values().any(|e| !e.snapshot.state.terminal()
-                                && e.destination == job.destination)
-                        {
-                            Err(ServiceError::Duplicate)
-                        } else if entries.len() >= capacity {
-                            Err(ServiceError::Capacity)
-                        } else if let Ok(origin) = runtime.adapter.origin_key(&job.source) {
-                            let snapshot = ServiceSnapshot {
-                                task: id, priority: job.spec.priority, state: ServiceState::Queued
-                            };
-                            entries.insert(id, Entry {
-                                destination: job.destination.clone(),
-                                origin,
-                                job: Some(*job),
-                                snapshot,
-                            });
-                            queue.push_back(id);
-                            Ok(snapshot)
-                        } else {
-                            Err(ServiceError::InvalidSource)
-                        };
+                        let result = submit_job(&runtime, &mut entries, &mut queue, capacity, &journal, *job).await;
                         let _ = reply.send(result);
                     }
                     Some(Command::Status(id, reply)) => {
                         let _ = reply.send(entries.get(&id).map(|e| e.snapshot).ok_or(ServiceError::NotFound));
                     }
+                    Some(Command::List(reply)) => {
+                        let mut snapshots: Vec<_> = entries.values().map(|entry| entry.snapshot).collect();
+                        snapshots.sort_by_key(|snapshot| snapshot.task.get());
+                        let _ = reply.send(snapshots);
+                    }
                     Some(Command::Priority(id, priority, reply)) => {
-                        let result = entries.get_mut(&id).ok_or(ServiceError::NotFound).and_then(|entry| {
-                            if entry.snapshot.state != ServiceState::Queued {
-                                return Err(ServiceError::InvalidState);
+                        let result = match entries.get_mut(&id) {
+                            Some(entry) if matches!(entry.snapshot.state, ServiceState::Queued | ServiceState::AwaitingSource) => {
+                                match persist(&journal, move |j| j.reprioritize(id, priority)).await {
+                                    Ok(()) => {
+                                        entry.snapshot.priority = priority;
+                                        Ok(entry.snapshot)
+                                    }
+                                    Err(error) => Err(error),
+                                }
                             }
-                            entry.snapshot.priority = priority;
-                            Ok(entry.snapshot)
-                        });
+                            Some(_) => Err(ServiceError::InvalidState),
+                            None => Err(ServiceError::NotFound),
+                        };
                         let _ = reply.send(result);
                     }
                     Some(Command::Cancel(id, reply)) => {
-                        let result = entries.get_mut(&id).ok_or(ServiceError::NotFound).and_then(|entry| {
-                            match entry.snapshot.state {
-                                ServiceState::Queued => {
-                                    queue.retain(|queued| *queued != id);
-                                    entry.job = None;
-                                    entry.snapshot.state = ServiceState::Cancelled;
+                        let result = match entries.get_mut(&id) {
+                            Some(entry) => match entry.snapshot.state {
+                                ServiceState::Queued | ServiceState::AwaitingSource => {
+                                    match persist(&journal, move |j| j.transition(id, DS::Pending, DS::Cancelled)).await {
+                                        Ok(()) => {
+                                            queue.retain(|queued| *queued != id);
+                                            entry.job = None;
+                                            entry.snapshot.state = ServiceState::Cancelled;
+                                            Ok(entry.snapshot)
+                                        }
+                                        Err(error) => Err(error),
+                                    }
                                 }
                                 ServiceState::Running => {
-                                    let reservation = active.values().find(|a| a.task == id).expect("active entry");
-                                    reservation.cancellation.cancel();
-                                    entry.snapshot.state = ServiceState::Cancelling;
+                                    match persist(&journal, move |j| j.transition(id, DS::Running, DS::Cancelling)).await {
+                                        Ok(()) => {
+                                            let reservation = active.values_mut().find(|a| a.task == id).expect("active entry");
+                                            reservation.user_cancelled = true;
+                                            reservation.cancellation.cancel();
+                                            entry.snapshot.state = ServiceState::Cancelling;
+                                            Ok(entry.snapshot)
+                                        }
+                                        Err(error) => Err(error),
+                                    }
                                 }
-                                ServiceState::Cancelling => {},
-                                _ => return Err(ServiceError::InvalidState),
-                            }
-                            Ok(entry.snapshot)
-                        });
+                                ServiceState::Cancelling => Ok(entry.snapshot),
+                                _ => Err(ServiceError::InvalidState),
+                            },
+                            None => Err(ServiceError::NotFound),
+                        };
                         let _ = reply.send(result);
                     }
                     Some(Command::Forget(id, reply)) => {
                         let result = match entries.get(&id) {
-                            Some(entry) if entry.snapshot.state.terminal() => {
-                                Ok(entries.remove(&id).expect("terminal entry").snapshot)
-                            }
-                            Some(_) => Err(ServiceError::InvalidState),
+                            Some(entry) => match terminal_status(entry.snapshot.state) {
+                                Some(status) => match persist(&journal, move |j| j.forget(id, status)).await {
+                                    Ok(()) => Ok(entries.remove(&id).expect("terminal entry").snapshot),
+                                    Err(error) => Err(error),
+                                },
+                                None => Err(ServiceError::InvalidState),
+                            },
                             None => Err(ServiceError::NotFound),
                         };
                         let _ = reply.send(result);
@@ -302,7 +453,27 @@ async fn run(
                 };
                 let reservation = active.remove(&worker).expect("tracked worker");
                 reservations.release(&reservation.origin, reservation.workers);
-                entries.get_mut(&reservation.task).expect("active entry").snapshot.state = state;
+                let entry = entries.get_mut(&reservation.task).expect("active entry");
+                let id = reservation.task;
+                let mut state = state;
+                if journal.is_some() {
+                    let old = if reservation.user_cancelled { DS::Cancelling } else { DS::Running };
+                    if !matches!(state, ServiceState::Completed(_)) {
+                        if let Some(destination) = entry.destination.clone() {
+                            if !matches!(destination_exists(destination).await, Ok(false)) {
+                                state = ServiceState::NeedsReview;
+                            }
+                        }
+                    }
+                    if closing && !reservation.user_cancelled && state == ServiceState::Cancelled {
+                        state = ServiceState::AwaitingSource;
+                    }
+                    let next = terminal_status(state).unwrap_or(DS::Pending);
+                    if persist(&journal, move |j| j.transition(id, old, next)).await.is_err() {
+                        state = ServiceState::NeedsReview;
+                    }
+                }
+                entry.snapshot.state = state;
             }
         }
     }
