@@ -4,7 +4,7 @@ This optional Tk native shell is a first real integration of the Rust engine,
 SDK, presentation model, observed rate/ETA and notices. It is not a mock:
 the Add action submits a trusted manifest ID to the engine, pause/resume and
 other buttons use actual negotiated capabilities, and state is polled through
-the Rust bridge. Only the selected row gets detailed progress polling.
+the Rust bridge. The selected task and up to 15 other running tasks get detailed progress per refresh; other running tasks rotate through the bounded polling budget. Unpolled rows have no fresh progress value. Search and state filters are local presentation only.
 
 Prerequisites: Rust stable for source builds, Python 3 with Tkinter; no remote service, account or
 network listener. Build on the local machine:
@@ -28,8 +28,7 @@ actions, and emits redacted notices. On errors or disconnection, controls
 are disabled. Exit requests orderly shutdown; the parent can terminate a
 hung bridge. A pause on a sequential transfer may restart it from zero.
 
-Current limitations: prototype GUI, no system tray/installers, no native notification service, one selected detail
-poll, no accessibility or visual OS test yet. Python syntax and fixture tests
+Current limitations: prototype GUI, no system tray/installers, no native notification service, no accessibility or visual OS test yet. Python syntax and fixture tests
 are local; actual bridge transfer test runs on the two priority hosted CI runners.
 Do not claim a graphical production release until native UI acceptance tests.
 

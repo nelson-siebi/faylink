@@ -17,6 +17,7 @@ use std::{
 
 const MAX_COMMAND: u64 = 4096;
 const MAX_RESPONSE: usize = 1024 * 1024;
+const PROGRESS_POLL_BUDGET: usize = 16;
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -64,13 +65,8 @@ async fn refresh(
         .reconcile(rows)
         .map_err(|_| "invalid_queue".to_owned())?;
     model.select(selected);
-    if let Some(task) = selected {
-        if client.protocol_version() == 2
-            && model
-                .rows(QueueFilter::All)
-                .iter()
-                .any(|row| row.task == task)
-        {
+    if client.protocol_version() == 2 {
+        for task in model.poll_targets(selected, PROGRESS_POLL_BUDGET) {
             let mut rows = client.progress(task).await.map_err(error)?;
             if rows.len() != 1 || !model.update_progress(task, rows.remove(0)) {
                 model.disconnected();
@@ -97,12 +93,15 @@ fn view(model: &mut QueueModel, version: u16, failure: Option<String>) -> Value 
                     "durable_bytes":p.durable_bytes.map(|n|n.to_string())
                 })
             });
-            let metrics = model.transfer_metrics(row.task, now).map(|m| {
-                json!({
-                    "bytes_per_second":m.bytes_per_second.to_string(),
-                    "remaining_seconds":m.remaining_seconds.map(|n|n.to_string())
-                })
-            });
+            let metrics = row
+                .progress
+                .and_then(|_| model.transfer_metrics(row.task, now))
+                .map(|m| {
+                    json!({
+                        "bytes_per_second":m.bytes_per_second.to_string(),
+                        "remaining_seconds":m.remaining_seconds.map(|n|n.to_string())
+                    })
+                });
             json!({
                 "task":key(row.task),"state":format!("{:?}",row.state),
                 "priority":format!("{:?}",row.priority),

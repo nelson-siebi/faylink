@@ -59,7 +59,7 @@ class Desktop:
         self.selected = None
         self.root.title("Faylink — Gestionnaire de téléchargements")
         self.root.geometry("1060x650")
-        self.root.minsize(940, 480)
+        self.root.minsize(860, 480)
         self.root.configure(bg="#121923")
         self.style()
         self.build()
@@ -98,7 +98,7 @@ class Desktop:
         bar = ttk.Frame(body)
         bar.pack(fill="x", pady=(0, 12))
         self.catalog_keys = list(self.names)
-        self.catalog = ttk.Combobox(bar, state="readonly", width=38,
+        self.catalog = ttk.Combobox(bar, state="readonly", width=20,
             values=[f"{self.names[key]}  ·  {key.lstrip('0')}" for key in self.catalog_keys])
         self.catalog.pack(side="left", padx=(0, 8))
         if self.catalog_keys:
@@ -107,21 +107,35 @@ class Desktop:
         self.add.pack(side="left")
         self.new = ttk.Button(bar, text="Nouveau lien", style="Accent.TButton", command=self.new_download)
         self.new.pack(side="left", padx=(8, 0))
+        actions_bar = ttk.Frame(body)
+        actions_bar.pack(fill="x", pady=(0, 12))
         self.buttons = {}
         for label, op in (("Pause", "pause"), ("Reprendre", "resume"), ("Annuler", "cancel"), ("Retirer", "forget")):
-            button = ttk.Button(bar, text=label, command=lambda action=op: self.action(action))
+            button = ttk.Button(actions_bar, text=label, command=lambda action=op: self.action(action))
             button.pack(side="left", padx=(8, 0))
             self.buttons[op] = button
-        self.priority = ttk.Combobox(bar, values=("Basse", "Normale", "Haute"), width=9, state="readonly")
+        self.priority = ttk.Combobox(actions_bar, values=("Basse", "Normale", "Haute"), width=9, state="readonly")
         self.priority.current(1)
         self.priority.pack(side="right")
         self.priority.bind("<<ComboboxSelected>>", self.set_priority)
+        filter_bar = ttk.Frame(body)
+        filter_bar.pack(fill="x", pady=(0, 12))
+        self.search = tk.StringVar()
+        ttk.Label(filter_bar, text="Rechercher").pack(side="left")
+        ttk.Entry(filter_bar, textvariable=self.search, width=26).pack(side="left", padx=(8, 16))
+        self.filter = ttk.Combobox(filter_bar, values=("Tous", "Actifs", "À vérifier", "Terminés"), state="readonly", width=12)
+        self.filter.current(0)
+        self.filter.pack(side="left")
+        self.filter.bind("<<ComboboxSelected>>", lambda _event: self.draw_rows())
+        self.search.trace_add("write", lambda *_: self.draw_rows())
+        self.summary = ttk.Label(filter_bar, style="Muted.TLabel")
+        self.summary.pack(side="right")
         grid = ttk.Frame(body)
         grid.pack(fill="both", expand=True)
-        columns = ("file", "state", "priority", "bytes", "rate", "eta")
+        columns = ("file", "state", "priority", "progress", "bytes", "rate", "eta")
         self.tree = ttk.Treeview(grid, columns=columns, show="headings", selectmode="browse")
-        for col, title, width in zip(columns, ("Fichier", "État", "Priorité", "Octets", "Débit observé", "Temps restant"),
-                                     (270, 150, 85, 100, 120, 110)):
+        for col, title, width in zip(columns, ("Fichier", "État", "Priorité", "Progression", "Octets", "Débit observé", "Temps restant"),
+                                     (230, 140, 80, 95, 95, 110, 105)):
             self.tree.heading(col, text=title)
             self.tree.column(col, width=width, minwidth=70, stretch=(col == "file"))
         scrollbar = ttk.Scrollbar(grid, orient="vertical", command=self.tree.yview)
@@ -210,26 +224,8 @@ class Desktop:
     def render(self, view):
         self.fresh = bool(view.get("fresh"))
         self.connection.configure(text=f"Connecté · protocole {view.get('protocol')}" if self.fresh else "État à actualiser")
-        rows = {row["task"]: row for row in view.get("rows", [])}
-        for key in self.tree.get_children():
-            if key not in rows:
-                self.tree.delete(key)
-        for key, row in rows.items():
-            progress = row.get("progress") or {}
-            metric = row.get("metrics") or {}
-            values = (self.names.get(key, key.lstrip("0")), STATES.get(row["state"], row["state"]),
-                      PRIORITIES.get(row["priority"], row["priority"]),
-                      human_bytes(progress.get("bytes", row.get("bytes"))),
-                      human_bytes(metric["bytes_per_second"]) + "/s" if metric.get("bytes_per_second") is not None else "—",
-                      human_eta(metric.get("remaining_seconds")))
-            if self.tree.exists(key):
-                self.tree.item(key, values=values)
-            else:
-                self.tree.insert("", "end", iid=key, values=values)
-        self.rows = rows
-        if self.selected not in rows:
-            self.selected = None
-        self.show_detail()
+        self.rows = {row["task"]: row for row in view.get("rows", [])}
+        self.draw_rows()
         if view.get("error"):
             self.status.configure(text=f"Commande refusée : {view['error']}")
         elif view.get("notices"):
@@ -237,6 +233,41 @@ class Desktop:
             self.status.configure(text=f"{self.names.get(notice['task'], notice['task'])} : {notice['kind']}")
         elif not self.fresh:
             self.status.configure(text="Actualisation requise")
+
+    def draw_rows(self):
+        active = {"Queued", "Running", "Pausing", "Cancelling"}
+        attention = {"AwaitingSource", "Paused", "NeedsReview", "Failed"}
+        finished = {"Completed", "CompletedPreviously", "Cancelled"}
+        groups = {1: active, 2: attention, 3: finished}
+        group = groups.get(self.filter.current())
+        query = self.search.get().casefold().strip()
+        rows = {key: row for key, row in self.rows.items()
+                if (group is None or row["state"] in group)
+                and query in self.names.get(key, key).casefold()}
+        self.summary.configure(text=f"{len(self.rows)} tâches · {sum(r['state'] in active for r in self.rows.values())} actives")
+        for key in self.tree.get_children():
+            if key not in rows:
+                self.tree.delete(key)
+        for key, row in rows.items():
+            progress = row.get("progress") or {}
+            metric = row.get("metrics") or {}
+            total = progress.get("total")
+            percent = f"{min(100, int(progress['bytes']) * 100 / int(total)):.0f}%" if total and int(total) else "—"
+            if row["state"] in ("Completed", "CompletedPreviously"):
+                percent = "100%"
+            values = (self.names.get(key, key.lstrip("0")), STATES.get(row["state"], row["state"]),
+                      PRIORITIES.get(row["priority"], row["priority"]), percent,
+                      human_bytes(progress.get("bytes", row.get("bytes"))),
+                      human_bytes(metric["bytes_per_second"]) + "/s" if metric.get("bytes_per_second") is not None else "—",
+                      human_eta(metric.get("remaining_seconds")))
+            if self.tree.exists(key):
+                self.tree.item(key, values=values)
+            else:
+                self.tree.insert("", "end", iid=key, values=values)
+        if self.selected not in rows:
+            self.selected = None
+        self.show_detail()
+        self.controls()
 
     def show_detail(self):
         row = self.rows.get(self.selected, {})

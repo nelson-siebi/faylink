@@ -59,6 +59,7 @@ pub enum RefreshError {
 pub struct QueueModel {
     rows: BTreeMap<u128, ClientSnapshot>,
     selected: Option<TaskId>,
+    poll_after: Option<u128>,
     fresh: bool,
     pause_supported: bool,
     rate_policy: RatePolicy,
@@ -213,6 +214,35 @@ impl QueueModel {
             })
     }
 
+    /// Poll the selected task first, then rotate through running tasks.
+    /// At most the caller's budget is returned, including the selected row.
+    pub fn poll_targets(&mut self, selected: Option<TaskId>, budget: usize) -> Vec<TaskId> {
+        let budget = budget.min(MAX_ROWS);
+        let mut targets = Vec::new();
+        if !self.fresh || budget == 0 {
+            return targets;
+        }
+        if let Some(task) = selected.filter(|task| self.rows.contains_key(&task.get())) {
+            targets.push(task);
+        }
+        let active: Vec<_> = self
+            .rows
+            .values()
+            .filter(|row| row.state == ClientState::Running && Some(row.task) != selected)
+            .map(|row| row.task)
+            .collect();
+        let start = active
+            .partition_point(|task| self.poll_after.is_some_and(|last| task.get() <= last));
+        for task in active.iter().cycle().skip(start).take(active.len()) {
+            if targets.len() >= budget {
+                break;
+            }
+            targets.push(*task);
+            self.poll_after = Some(task.get());
+        }
+        targets
+    }
+
     /// Fixed presentation order, not a claim about actual scheduler order.
     /// No progress percentage, speed or ETA is fabricated from terminal bytes.
     pub fn rows(&self, filter: QueueFilter) -> Vec<&ClientSnapshot> {
@@ -242,6 +272,23 @@ mod tests {
             bytes: (state == ClientState::Completed).then_some(123),
             progress: None,
         }
+    }
+
+    #[test]
+    fn progress_poll_is_bounded_selected_first_and_fair() {
+        let mut model = QueueModel::default();
+        model
+            .reconcile(
+                (1..=5)
+                    .map(|key| row(key, ClientState::Running, Priority::Normal))
+                    .collect(),
+            )
+            .unwrap();
+        assert_eq!(model.poll_targets(Some(id(5)), 3), vec![id(5), id(1), id(2)]);
+        assert_eq!(model.poll_targets(Some(id(5)), 3), vec![id(5), id(3), id(4)]);
+        assert!(model.poll_targets(None, 0).is_empty());
+        model.disconnected();
+        assert!(model.poll_targets(None, 3).is_empty());
     }
 
     #[test]
