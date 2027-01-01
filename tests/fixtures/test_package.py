@@ -37,7 +37,8 @@ class PackageTests(unittest.TestCase):
                     with tarfile.open(archive) as tar:
                         meta = json.loads(tar.extractfile("BUILD.json").read())
                         self.assertEqual(tar.extractfile(executable).read(), payload)
-                        self.assertTrue(tar.getmember(executable).mode & 0o111)
+                        self.assertEqual(tar.getmember(executable).mode, 0o755)
+                        self.assertEqual(tar.getmember("BUILD.json").mode, 0o644)
                 self.assertEqual(meta["sha256"], hashlib.sha256(payload).hexdigest())
                 self.assertEqual(meta["commit"], "a" * 40)
                 self.assertTrue(meta["candidate"])
