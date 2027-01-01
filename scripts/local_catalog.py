@@ -1,0 +1,90 @@
+"""Bounded, single-writer local catalog for explicitly authorized direct URLs."""
+import csv
+import os
+import tempfile
+import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
+
+MAX_CATALOG = 1024 * 1024
+MAX_TASKS = 1024
+
+
+def read_catalog(path):
+    with Path(path).open("rb") as stream:
+        data = stream.read(MAX_CATALOG + 1)
+    if len(data) > MAX_CATALOG:
+        raise ValueError("catalog too large")
+    result = {}
+    for fields in csv.reader(data.decode("utf-8").splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
+        if not fields or not any(fields):
+            continue
+        if not 4 <= len(fields) <= 6 or not 1 <= len(fields[0]) <= 32:
+            raise ValueError("invalid catalog")
+        if any(ch not in "0123456789abcdefABCDEF" for ch in fields[0]):
+            raise ValueError("invalid task")
+        task = int(fields[0], 16)
+        if not 0 < task < 2**128 or len(result) >= MAX_TASKS:
+            raise ValueError("invalid task")
+        key = f"{task:032x}"
+        if key in result:
+            raise ValueError("duplicate task")
+        result[key] = Path(fields[2]).name
+    return data, result
+
+
+def catalog(path):
+    return read_catalog(path)[1]
+
+
+def validate_url(url):
+    if not 1 <= len(url.encode("utf-8")) <= 4096 or any(
+        ord(ch) <= 32 or ord(ch) == 127 or ch == "\\" for ch in url
+    ):
+        raise ValueError("invalid URL")
+    parts = urlsplit(url)
+    if (parts.scheme not in {"http", "https"} or not parts.hostname
+            or parts.username is not None or parts.password is not None
+            or "?" in url or "#" in url):
+        raise ValueError("only direct HTTP(S) links without credentials, query or fragment")
+    # Force validation of malformed port values.
+    _ = parts.port
+    return url
+
+
+def add_download(path, url, destination, workspace_root, priority="normal"):
+    url = validate_url(url)
+    destination = Path(destination)
+    if not destination.is_absolute() or not destination.parent.is_dir():
+        raise ValueError("invalid destination")
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("destination already exists")
+    if priority not in ("low", "normal", "high"):
+        raise ValueError("invalid priority")
+    path = Path(path)
+    original, names = read_catalog(path)
+    if len(names) >= MAX_TASKS:
+        raise ValueError("catalog full")
+    task = uuid.uuid4().hex
+    while task in names:
+        task = uuid.uuid4().hex
+    workspace = Path(workspace_root).resolve() / task
+    fields = [task, url, str(destination), str(workspace), "", priority]
+    if any(any(ord(ch) < 32 or ord(ch) == 127 for ch in field) for field in fields):
+        raise ValueError("invalid path")
+    line = ("\t".join(fields) + "\n").encode("utf-8")
+    updated = original + (b"\n" if original and not original.endswith(b"\n") else b"") + line
+    if len(updated) > MAX_CATALOG:
+        raise ValueError("catalog full")
+    # No network access and no external writer. Publish only complete records.
+    fd, temporary = tempfile.mkstemp(prefix=".catalog-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(updated)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return task

@@ -1,0 +1,36 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from local_catalog import add_download, catalog, validate_url
+
+
+class CatalogTest(unittest.TestCase):
+    def test_create_and_preserve_previous_entries(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            path = root / "tasks.tsv"
+            path.write_bytes(b"")
+            first = add_download(path, "https://example.org/a", root / "a", root / "work")
+            second = add_download(path, "http://example.org/b", root / "b", root / "work")
+            self.assertNotEqual(first, second)
+            self.assertEqual(catalog(path), {first: "a", second: "b"})
+            self.assertIn(str(root / "work" / first), path.read_text())
+
+    def test_reject_secrets_controls_and_existing_file(self):
+        for url in ("file:///tmp/test", "https://u:p@example.org/a", "https://example.org/a?key=x",
+                    "https://example.org/a#fragment", "https://example.org/a\n", "http://example.org:99999/a"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                validate_url(url)
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            path = root / "tasks.tsv"
+            path.write_bytes(b"")
+            destination = root / "existing"
+            destination.write_bytes(b"unchanged")
+            with self.assertRaises(ValueError):
+                add_download(path, "https://example.org/a", destination, root / "work")
+            self.assertEqual(path.read_bytes(), b"")
+            self.assertEqual(destination.read_bytes(), b"unchanged")

@@ -134,3 +134,5 @@ Validation: V2, metrics and notification tests passed on Windows (CI 53153233315
 V0.5 candidate packaging includes desktop bridge and launcher, docs and separate SHA-256 metadata; CI verification pending.
 
 Platform priority (owner decision): Windows and Linux are the required V0.5+ delivery and CI targets. macOS is deferred, not declared unsupported by the core; no macOS packaging or release blockers for this milestone.
+
+ADR-029 candidate: live authorized catalog reload, fresh empty profile, direct URL + user-selected new destination, no restart. Python catalog tests pass; hosted empty-catalog and live-add integration must pass. Query-bearing links are deferred until credential handling. Only one local catalog writer is supported.

@@ -102,3 +102,5 @@
 
 ## Unreleased — desktop candidate archives
 - Native artifacts include the bridge, launcher and hashes when all runner checks pass.
+
+- Desktop direct HTTP(S) entry with atomic local authorization and empty profile support (candidate).

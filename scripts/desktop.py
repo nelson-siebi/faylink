@@ -1,13 +1,13 @@
 """Optional native Tk desktop shell. All download behavior lives in Rust."""
 import argparse
-import csv
 import json
 import queue
 import subprocess
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog, simpledialog
+from local_catalog import add_download, catalog
 
 MAX_REPLY = 1024 * 1024 + 1
 STATES = {
@@ -38,33 +38,12 @@ def human_eta(value):
     return f"{hours} h {minutes:02d} min" if hours else f"{minutes} min {seconds:02d} s"
 
 
-def catalog(path):
-    # Trusted manifest stays local; only task IDs and destination basenames
-    # appear in the UI. Do not expose URLs or other fields.
-    with open(path, "rb") as stream:
-        data = stream.read(1024 * 1024 + 1)
-    if len(data) > 1024 * 1024:
-        raise ValueError("manifest too large")
-    result = {}
-    for fields in csv.reader(data.decode("utf-8").splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
-        if not fields:
-            continue
-        if len(fields) < 4:
-            raise ValueError("invalid manifest")
-        task = int(fields[0], 16)
-        if not 0 < task < 2**128 or len(result) >= 1024:
-            raise ValueError("invalid task")
-        key = f"{task:032x}"
-        if key in result:
-            raise ValueError("duplicate task")
-        result[key] = Path(fields[2]).name
-    return result
-
-
 class Desktop:
     def __init__(self, root, args):
         self.root = root
-        self.names = catalog(args.manifest)
+        self.manifest = Path(args.manifest).resolve()
+        self.workspace_root = Path(args.queue_state).resolve() / "workspaces"
+        self.names = catalog(self.manifest)
         self.process = subprocess.Popen(
             [str(Path(args.bridge).resolve()), str(Path(args.engine).resolve()),
              str(Path(args.manifest).resolve()), str(Path(args.queue_state).resolve()), str(args.max_tasks)],
@@ -126,6 +105,8 @@ class Desktop:
             self.catalog.current(0)
         self.add = ttk.Button(bar, text="Ajouter", style="Accent.TButton", command=self.submit)
         self.add.pack(side="left")
+        self.new = ttk.Button(bar, text="Nouveau lien", style="Accent.TButton", command=self.new_download)
+        self.new.pack(side="left", padx=(8, 0))
         self.buttons = {}
         for label, op in (("Pause", "pause"), ("Reprendre", "resume"), ("Annuler", "cancel"), ("Retirer", "forget")):
             button = ttk.Button(bar, text=label, command=lambda action=op: self.action(action))
@@ -214,7 +195,7 @@ class Desktop:
                     self.commands.put_nowait({"op": "shutdown"})
                 except queue.Full:
                     pass
-        elif not self.busy and self.process.poll() is None:
+        elif not self.busy and not getattr(self, "dialog_open", False) and self.process.poll() is None:
             # Poll continuously, but do not queue overlapping commands.
             if not getattr(self, "poll_pending", False):
                 self.poll_pending = True
@@ -223,7 +204,8 @@ class Desktop:
 
     def refresh(self):
         self.poll_pending = False
-        self.send({"op": "refresh", "task": self.selected})
+        if not getattr(self, "dialog_open", False):
+            self.send({"op": "refresh", "task": self.selected})
 
     def render(self, view):
         self.fresh = bool(view.get("fresh"))
@@ -279,9 +261,37 @@ class Desktop:
         actions = self.rows.get(self.selected, {}).get("actions", {})
         enabled = self.fresh and not self.busy and not self.closing
         self.add.configure(state="normal" if enabled and self.catalog_keys else "disabled")
+        self.new.configure(state="normal" if enabled else "disabled")
         for op, button in self.buttons.items():
             button.configure(state="normal" if enabled and actions.get(op) else "disabled")
         self.priority.configure(state="readonly" if enabled and actions.get("reprioritize") else "disabled")
+
+    def new_download(self):
+        # Modal dialogs may process pending poll callbacks; never enqueue an
+        # overlapping command. Pause polling until the dialog is dismissed.
+        if self.busy or not self.fresh:
+            return
+        self.dialog_open = True
+        try:
+            url = simpledialog.askstring("Nouveau téléchargement",
+                "Lien HTTP(S) direct, sans identifiants ni paramètres secrets :", parent=self.root)
+            if not url:
+                return
+            destination = filedialog.asksaveasfilename(parent=self.root,
+                title="Choisir un nouveau fichier de destination")
+            if not destination:
+                return
+            task = add_download(self.manifest, url, destination, self.workspace_root)
+            self.names = catalog(self.manifest)
+            self.catalog_keys = list(self.names)
+            self.catalog.configure(values=[f"{self.names[key]}  ·  {key.lstrip('0')}" for key in self.catalog_keys])
+            self.catalog.current(self.catalog_keys.index(task))
+            self.send({"op": "submit", "task": task})
+        except (OSError, ValueError):
+            messagebox.showerror("Faylink", "Lien ou destination invalide, ou catalogue inaccessible.", parent=self.root)
+        finally:
+            self.dialog_open = False
+            self.controls()
 
     def submit(self):
         index = self.catalog.current()
@@ -313,12 +323,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bridge", required=True)
     parser.add_argument("--engine", required=True)
-    parser.add_argument("--manifest", required=True)
-    parser.add_argument("--queue-state", required=True)
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--queue-state", type=Path, default=Path.home() / ".faylink" / "queue")
     parser.add_argument("--max-tasks", type=int, default=4)
     args = parser.parse_args()
     root = tk.Tk()
     try:
+        if args.manifest is None:
+            data = args.queue_state.parent
+            data.mkdir(mode=0o700, parents=True, exist_ok=True)
+            args.manifest = data / "authorized.tsv"
+            try:
+                with args.manifest.open("x", encoding="utf-8"):
+                    pass
+            except FileExistsError:
+                pass
         Desktop(root, args)
     except (OSError, ValueError):
         messagebox.showerror("Faylink", "Impossible d’ouvrir le moteur ou le manifeste autorisé.")

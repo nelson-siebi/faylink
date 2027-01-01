@@ -66,12 +66,14 @@ def package(binary, output, commit, *, system=None, machine=None, desktop_bridge
             bridge.chmod(0o755)
             executables.add(bridge_name)
             shutil.copyfile(ROOT / "scripts" / "desktop.py", staging / "desktop.py")
+            shutil.copyfile(ROOT / "scripts" / "local_catalog.py", staging / "local_catalog.py")
             shutil.copyfile(ROOT / "docs" / "DESKTOP_CANDIDATE.md", staging / "DESKTOP_CANDIDATE.md")
             metadata["desktop"] = {
                 "bridge": bridge_name,
                 "bridge_sha256": digest(bridge),
                 "launcher": "desktop.py",
                 "launcher_sha256": digest(staging / "desktop.py"),
+                "catalog_sha256": digest(staging / "local_catalog.py"),
                 "requires": "Python 3 with Tkinter",
             }
         (staging / "BUILD.json").write_text(

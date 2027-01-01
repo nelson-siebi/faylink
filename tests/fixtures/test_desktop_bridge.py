@@ -24,10 +24,7 @@ class DesktopBridgeTest(unittest.TestCase):
                 root = Path(work)
                 manifest = root / "tasks.tsv"
                 destination = root / "result.bin"
-                manifest.write_text(
-                    f"1\t{base}/file?secret=not-in-view\t{destination}\t{root / 'state'}\n",
-                    encoding="utf-8",
-                )
+                manifest.write_text("", encoding="utf-8")
                 bridge = subprocess.Popen(
                     [str(ROOT / f"target/debug/faylink-desktop-bridge{SUFFIX}"),
                      str(ROOT / f"target/debug/faylink{SUFFIX}"),
@@ -49,6 +46,14 @@ class DesktopBridgeTest(unittest.TestCase):
                     self.assertTrue(view["ok"])
                     self.assertEqual(view["protocol"], 2)
                     self.assertEqual(view["rows"], [])
+                    # Authorize after the engine has started, with a complete
+                    # atomic replacement. This must not require a restart.
+                    replacement = root / "replacement.tsv"
+                    replacement.write_text(
+                        f"1\t{base}/file?secret=not-in-view\t{destination}\t{root / 'state'}\n",
+                        encoding="utf-8",
+                    )
+                    os.replace(replacement, manifest)
                     view = call({"op": "submit", "task": "1"})
                     self.assertTrue(view["ok"])
                     expires = time.monotonic() + 15

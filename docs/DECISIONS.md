@@ -89,3 +89,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-027 frontend: optional Tk shell, Rust retains all state and transfer logic.
 
 - ADR-028: Windows and Linux delivery gates; defer macOS product validation without removing portable engine code.
+
+- ADR-029: single-writer local manifest reloads for user-authorized direct HTTP(S) links, with an empty catalog allowed only in control mode; atomically publish each new entry and reject query/userinfo/fragment links in the desktop dialog until secret handling exists.

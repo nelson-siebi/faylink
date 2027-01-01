@@ -134,7 +134,7 @@ fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
     Ok(result)
 }
 
-fn batch(path: &str) -> Result<Vec<DownloadJob>, &'static str> {
+fn read_jobs(path: &str, allow_empty: bool) -> Result<Vec<DownloadJob>, &'static str> {
     let mut contents = String::new();
     fs::File::open(path)
         .map_err(|_| "Cannot open batch file")?
@@ -152,21 +152,42 @@ fn batch(path: &str) -> Result<Vec<DownloadJob>, &'static str> {
         let fields: Vec<_> = line.split('\t').map(str::to_owned).collect();
         jobs.push(parse_job(&fields)?);
     }
-    if jobs.is_empty() {
+    if jobs.is_empty() && !allow_empty {
         return Err("Empty batch");
     }
     Ok(jobs)
 }
 
-struct ManifestResolver(HashMap<TaskId, DownloadJob>);
+fn batch(path: &str) -> Result<Vec<DownloadJob>, &'static str> {
+    read_jobs(path, false)
+}
+
+fn authorized_catalog(path: &str) -> Result<HashMap<TaskId, DownloadJob>, &'static str> {
+    let mut catalog = HashMap::new();
+    for job in read_jobs(path, true)? {
+        if catalog.insert(job.spec.id, job).is_some() {
+            return Err("Duplicate task ID in authorized manifest");
+        }
+    }
+    Ok(catalog)
+}
+
+/// The parent may atomically replace this trusted local file. Each submission
+/// revalidates the complete catalog; durable bindings still protect resumes.
+struct ManifestResolver(String);
 
 impl JobResolver for ManifestResolver {
     fn resolve(&self, task: TaskId) -> PortFuture<'_, DownloadJob> {
+        let path = self.0.clone();
         Box::pin(async move {
-            self.0
-                .get(&task)
-                .cloned()
-                .ok_or(DownloadError::SourceUnavailable)
+            tokio::task::spawn_blocking(move || {
+                authorized_catalog(&path)
+                    .ok()
+                    .and_then(|mut catalog| catalog.remove(&task))
+                    .ok_or(DownloadError::SourceUnavailable)
+            })
+            .await
+            .map_err(|_| DownloadError::SourceUnavailable)?
         })
     }
 }
@@ -175,13 +196,8 @@ async fn control_stdio(runtime: Runtime, options: Options, path: &str) -> Result
     if options.retry_failed {
         return Err("--retry-failed is only available for batch mode");
     }
-    let mut catalog = HashMap::new();
-    for job in batch(path)? {
-        if catalog.insert(job.spec.id, job).is_some() {
-            return Err("Duplicate task ID in authorized manifest");
-        }
-    }
-    let resolver: Arc<dyn JobResolver> = Arc::new(ManifestResolver(catalog));
+    authorized_catalog(path)?;
+    let resolver: Arc<dyn JobResolver> = Arc::new(ManifestResolver(path.to_owned()));
     let limit = options
         .max_tasks
         .unwrap_or(4.min(options.config.global_workers()));

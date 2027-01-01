@@ -6,7 +6,7 @@ the Add action submits a trusted manifest ID to the engine, pause/resume and
 other buttons use actual negotiated capabilities, and state is polled through
 the Rust bridge. Only the selected row gets detailed progress polling.
 
-Prerequisites: Rust stable, Python 3 with Tkinter; no remote service, account or
+Prerequisites: Rust stable for source builds, Python 3 with Tkinter; no remote service, account or
 network listener. Build on the local machine:
 
 ```sh
@@ -20,7 +20,7 @@ authorized URL, destination, workspace, optional expected SHA-256 and
 priority, separated by tabs. The manifest is trusted local input; the shell
 only shows task IDs and output basenames. Never distribute it if URLs contain
 credentials. The optional queue directory contains durable metadata, not raw
-URLs. Adding tasks outside the manifest is not available yet.
+URLs. The new-link dialog atomically adds a user-authorized direct HTTP(S) URL and a selected destination to the local manifest. For now dynamic links with query strings, fragments or userinfo are refused rather than risking durable secret storage. A trusted pre-existing manifest is still supported; protect its contents.
 
 The bridge uses bounded JSON lines on inherited stdin/stdout, spawns the
 engine through the supervised SDK, reconciles all rows before displaying
@@ -28,8 +28,7 @@ actions, and emits redacted notices. On errors or disconnection, controls
 are disabled. Exit requests orderly shutdown; the parent can terminate a
 hung bridge. A pause on a sequential transfer may restart it from zero.
 
-Current limitations: prototype GUI, no system tray/installers, no dynamic
-source-entry workflow, no native notification service, one selected detail
+Current limitations: prototype GUI, no system tray/installers, no native notification service, one selected detail
 poll, no accessibility or visual OS test yet. Python syntax and fixture tests
 are local; actual bridge transfer test runs on the two priority hosted CI runners.
 Do not claim a graphical production release until native UI acceptance tests.
@@ -46,3 +45,5 @@ python desktop.py --bridge ./faylink-desktop-bridge --engine ./faylink --manifes
 On Windows use faylink-desktop-bridge.exe and faylink.exe. Python with Tkinter
 is still required. These are unsigned candidate ZIP/tar.gz archives, not
 self-contained installers; BUILD.json also contains the bridge/launcher hashes.
+
+Omit --manifest and --queue-state for a fresh desktop profile under ~/.faylink; it starts with an empty local catalog. The UI is the only supported catalog writer while the engine is active. Do not edit the manifest concurrently.

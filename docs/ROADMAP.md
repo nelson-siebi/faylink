@@ -70,3 +70,5 @@ ADR-027: local presentation bridge; next graphical shell and real process integr
 Desktop candidate: first real native shell, manifest-only; next improve native accessibility, dynamic source entry, multi-row progress, packaging and end-to-end acceptance.
 
 Platform priority (owner decision): Windows and Linux are the required V0.5+ delivery and CI targets. macOS is deferred, not declared unsupported by the core; no macOS packaging or release blockers for this milestone.
+
+ADR-029 candidate: live authorized catalog reload, fresh empty profile, direct URL + user-selected new destination, no restart. Python catalog tests pass; hosted empty-catalog and live-add integration must pass. Query-bearing links are deferred until credential handling. Only one local catalog writer is supported.
