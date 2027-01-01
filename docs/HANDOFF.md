@@ -94,3 +94,5 @@ ADR-031 candidate: explicit Chromium-family browser link proposal, exact per-use
 Validation checkpoint: cb7d0f9 CI 53154342283 fully green on Windows/Linux, promoted to main. Dynamic entry c1a99f2 real bridge integration passed both OS; Windows Python test assertion compared unresolved short path with canonical path, corrected. Native notices candidate: opt-in bounded worker, Windows shell balloon and Linux notify-send, counts only; actual OS delivery requires interactive acceptance.
 
 ADR-033 candidate: full desktop/browser archives with per-file hashes, current-user versioned installer, Windows Start Menu and Linux desktop entries. Local package/tamper tests pass; real runner release archive, shortcut and GUI acceptance still required. Python/Tk 3.11+ prerequisite; no signing or bundled runtime.
+
+Graphical smoke fixture: actual Tk window against real Rust child, mocked user input only; asserts byte exact download from empty profile, row completion, search/filter and orderly process shutdown. CI Windows/Linux required; visual manual acceptance still open.
