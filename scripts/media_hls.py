@@ -1,0 +1,167 @@
+"""Authorized clear HLS VOD MPEG-TS assembly using Faylink's HTTP batch engine."""
+import argparse
+import math
+import os
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+from local_catalog import validate_url, validate_file_name
+
+MAX_PLAYLIST = 1024 * 1024
+MAX_SEGMENTS = 1024
+MAX_OUTPUT = 16 * 1024**3
+PACKET = 188
+
+
+def origin(url):
+    parts = urlsplit(validate_url(url))
+    return (parts.scheme, parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
+
+
+def parse_playlist(data, base, max_segments=MAX_SEGMENTS):
+    if not 1 <= max_segments <= MAX_SEGMENTS or len(data) > MAX_PLAYLIST:
+        raise ValueError("playlist limit")
+    host = origin(base)
+    lines = data.decode("utf-8-sig").splitlines()
+    if not lines or lines[0] != "#EXTM3U":
+        raise ValueError("invalid HLS header")
+    pending, ended = False, False
+    segments = []
+    for line in lines[1:]:
+        line = line.strip()
+        if not line:
+            continue
+        if ended:
+            raise ValueError("content after ENDLIST")
+        if line == "#EXT-X-ENDLIST":
+            if pending:
+                raise ValueError("missing segment")
+            ended = True
+        elif line.startswith("#EXTINF:"):
+            if pending:
+                raise ValueError("missing segment")
+            duration = float(line[8:].split(",", 1)[0])
+            if not math.isfinite(duration) or duration <= 0:
+                raise ValueError("invalid duration")
+            pending = True
+        elif line.startswith(("#EXT-X-VERSION:", "#EXT-X-TARGETDURATION:", "#EXT-X-MEDIA-SEQUENCE:")):
+            if not line.split(":", 1)[1].isascii() or not line.split(":", 1)[1].isdigit():
+                raise ValueError("invalid HLS metadata")
+        elif line in ("#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-INDEPENDENT-SEGMENTS"):
+            pass
+        elif line.startswith("#EXT"):
+            # Fail closed on master/live/key/map/byte-range/discontinuity
+            # and all other unimplemented HLS features.
+            raise ValueError("unsupported HLS feature")
+        elif line.startswith("#"):
+            continue
+        else:
+            if not pending or len(segments) >= max_segments:
+                raise ValueError("unexpected or excessive segment")
+            url = urljoin(base, line)
+            if origin(url) != host or not urlsplit(url).path.lower().endswith(".ts"):
+                raise ValueError("unsupported segment source")
+            segments.append(url)
+            pending = False
+    if not ended or pending or not segments:
+        raise ValueError("only finite HLS VOD playlists")
+    return segments
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def load_playlist(url, max_segments=MAX_SEGMENTS):
+    validate_url(url)
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    with opener.open(Request(url, headers={"Accept-Encoding": "identity"}), timeout=15) as response:
+        if response.status != 200 or response.headers.get("Content-Encoding", "identity").lower() != "identity":
+            raise ValueError("unsupported playlist response")
+        deadline = time.monotonic() + 30
+        chunks = bytearray()
+        while len(chunks) <= MAX_PLAYLIST:
+            if time.monotonic() > deadline:
+                raise TimeoutError("playlist deadline")
+            chunk = response.read1(min(65536, MAX_PLAYLIST + 1 - len(chunks)))
+            if not chunk:
+                break
+            chunks.extend(chunk)
+        return parse_playlist(chunks, url, max_segments)
+
+
+def assemble_ts(parts, target, max_output=MAX_OUTPUT):
+    total = 0
+    with target.open("xb") as out:
+        for part in parts:
+            size = part.stat().st_size
+            if size == 0 or size % PACKET or total + size > max_output:
+                raise ValueError("invalid or oversized MPEG-TS")
+            with part.open("rb") as stream:
+                while True:
+                    data = stream.read(PACKET * 1024)
+                    if not data:
+                        break
+                    if len(data) % PACKET or any(byte != 0x47 for byte in data[::PACKET]):
+                        raise ValueError("invalid MPEG-TS sync")
+                    total += len(data)
+                    if total > max_output:
+                        raise ValueError("output limit")
+                    out.write(data)
+        out.flush()
+        os.fsync(out.fileno())
+    return total
+
+
+def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4, timeout=1800):
+    engine, output = Path(engine).resolve(strict=True), Path(output).absolute()
+    validate_file_name(output.name, windows=os.name == "nt")
+    if output.suffix.lower() != ".ts" or output.exists() or output.is_symlink() or not output.parent.is_dir():
+        raise ValueError("choose a new .ts destination")
+    if not 1 <= max_tasks <= 16 or not 1 <= timeout <= 86400:
+        raise ValueError("invalid transfer limits")
+    segments = load_playlist(url, max_segments)
+    with tempfile.TemporaryDirectory(prefix=".faylink-hls-", dir=output.parent) as work:
+        root = Path(work)
+        parts = [root / f"{i:06d}.ts" for i in range(len(segments))]
+        rows = []
+        for i, (source, part) in enumerate(zip(segments, parts), 1):
+            fields = [f"{i:x}", source, str(part), str(root / "workspaces")]
+            if any(any(ord(ch) < 32 for ch in field) for field in fields):
+                raise ValueError("invalid manifest field")
+            rows.append("\t".join(fields))
+        manifest = root / "segments.tsv"
+        manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        subprocess.run([str(engine), "--max-tasks", str(max_tasks), "--batch", str(manifest)],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=True, timeout=timeout)
+        combined = root / "assembled.ts"
+        count = assemble_ts(parts, combined)
+        # Same-volume hard link publishes only complete bytes, never replaces.
+        os.link(combined, output)
+        return count
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("playlist", help="direct authorized unencrypted VOD playlist URL")
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--engine", type=Path, required=True)
+    parser.add_argument("--max-segments", type=int, default=MAX_SEGMENTS)
+    parser.add_argument("--max-tasks", type=int, default=4)
+    parser.add_argument("--timeout", type=int, default=1800)
+    args = parser.parse_args()
+    try:
+        print("Bytes assembled:", download_hls(args.engine, args.playlist, args.output,
+                                               max_segments=args.max_segments, max_tasks=args.max_tasks, timeout=args.timeout))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        parser.exit(1, "HLS transfer refused or failed; verify authorization, clear VOD format, destination and engine.\n")
+
+
+if __name__ == "__main__":
+    main()

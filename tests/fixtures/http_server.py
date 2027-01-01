@@ -8,6 +8,9 @@ import threading
 from urllib.parse import urlsplit
 
 DATA = bytes(range(256)) * 32
+HLS_A = (b"\x47" + b"a" * 187) * 16
+HLS_B = (b"\x47" + b"b" * 187) * 16
+HLS_PLAYLIST = b"#EXTM3U\n#EXTINF:5,\na.ts\n#EXTINF:5,\nb.ts\n#EXT-X-ENDLIST\n"
 ETAG = '"fixture-v1"'
 RANGE = re.compile(r"bytes=([0-9]{1,20})-([0-9]{1,20})?")
 
@@ -48,7 +51,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown", "/interrupt-once", "/interrupt-large", "/retry-once", "/retry-deferred", "/unavailable", "/retry-after", "/bench", "/paced", "/interrupt-change"}:
+        if path not in {"/file", "/no-range", "/changed", "/truncate", "/bad-range", "/weak", "/empty", "/ignore-after-probe", "/change-after-probe", "/bad-after-probe", "/unknown", "/interrupt-once", "/interrupt-large", "/retry-once", "/retry-deferred", "/unavailable", "/retry-after", "/bench", "/paced", "/interrupt-change", "/hls/index.m3u8", "/hls/a.ts", "/hls/b.ts"}:
             self.send_error(404)
             return
         requested = self.headers.get("Range")
@@ -57,6 +60,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
             with self.server.interrupt_lock:
                 changed = path in self.server.interrupted
         data = b"" if path == "/empty" else DATA[::-1] if changed else DATA
+        if path.startswith("/hls/"):
+            data = {"/hls/index.m3u8": HLS_PLAYLIST, "/hls/a.ts": HLS_A, "/hls/b.ts": HLS_B}[path]
         if path == "/interrupt-large":
             data = DATA * 256
         if path == "/bench":

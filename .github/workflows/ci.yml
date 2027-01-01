@@ -34,6 +34,15 @@ jobs:
         env:
           FAYLINK_TEST_DESKTOP_BRIDGE: "1"
         run: python tests/fixtures/test_desktop_bridge.py -v
+      - name: Build HTTP engine for HLS integration
+        if: "!cancelled()"
+        run: cargo +stable build --locked -p faylink-runtime --bin faylink
+      - name: Clear HLS VOD real engine assembly
+        if: "!cancelled()"
+        timeout-minutes: 2
+        env:
+          FAYLINK_TEST_MEDIA_HLS: "1"
+        run: python tests/fixtures/test_media_hls.py -v
       - name: Linux GUI prerequisites
         if: "runner.os == 'Linux' && !cancelled()"
         timeout-minutes: 3

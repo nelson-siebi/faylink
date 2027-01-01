@@ -126,3 +126,6 @@
 - Manually authorized HTTPS query links without plaintext URL storage in catalog (candidate).
 
 - Automatic browser proposal review in desktop (opt-in, original browser transfer untouched).
+
+### Authorized HLS candidate
+- Optional clear MPEG-TS HLS VOD CLI uses existing HTTP batch engine with strict parser and no-clobber assembly; synthetic fixtures included. Hosted integration pending.
