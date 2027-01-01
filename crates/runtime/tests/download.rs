@@ -819,7 +819,10 @@ async fn dynamic_service_reprioritizes_cancels_and_bounds_queue() {
     assert_eq!(started.task, first_id);
     assert_eq!(started.phase, ProgressPhase::Probing);
     for id in 2..=4 {
-        service.submit(f.job(root.path(), "/file", id)).await.unwrap();
+        service
+            .submit(f.job(root.path(), "/file", id))
+            .await
+            .unwrap();
     }
     assert_eq!(
         service.submit(f.job(root.path(), "/file", 5)).await,

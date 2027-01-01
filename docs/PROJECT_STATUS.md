@@ -70,3 +70,5 @@ Runtime limits: checkpoint batching, bounded retries and global/per-origin limit
 - ADR-008 commit 760fda0: Linux and Windows compile, Clippy and Rust/Python tests passed; rustfmt reported one import wrap, corrected in follow-up.
 - ADR-009 commit 0da53ff: Windows and Linux test failure on cancellation-republication fixture (attempted Verifying while a lease remained active); fix commits Downloading checkpoint then releases lease before Verifying. Cooldown/other runtime tests passed on Windows; formatting from CI applied.
 - Latest service and corrected storage candidate remain subject to exact hosted CI. Do not treat this branch as a release.
+
+- ADR-010 commit 106e6a1: dynamic service integration test passed on Windows; known recovery-fixture failure and formatting corrected subsequently.
