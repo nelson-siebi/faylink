@@ -76,3 +76,5 @@ Runtime limits: checkpoint batching, bounded retries and global/per-origin limit
 ## Parallel service candidate — 2027-01-01
 - Previous queue commit 5a76a2b promoted to main after both push and PR CI passed all three platforms. Progress commit a8e6bf3 passed Linux and Windows; macOS still running at last check.
 - ADR-011: share the existing reservation policy across batch and dynamic dispatch; opt-in parallel service, per-task cancellation and join tracking, instrumented two-origin HTTP tests. Hosted validation pending.
+
+ADR-012: dynamic SQLite journal storage candidate independently implements capacity, priority, transitions, exclusive recovery and terminal forgetting. Service integration is pending; no raw URLs or paths in the database.

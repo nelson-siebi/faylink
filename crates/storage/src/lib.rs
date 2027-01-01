@@ -1,6 +1,7 @@
 //! Per-task durable storage for trusted local workspaces. Blocking disk I/O.
 //! Do not expose paths chosen by remote/untrusted clients without a separate
 //! directory-capability and authorization layer.
+pub mod dynamic_queue;
 pub mod queue;
 mod ranges;
 

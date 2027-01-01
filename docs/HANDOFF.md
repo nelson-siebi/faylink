@@ -20,3 +20,5 @@ ADR-010 candidate in v0.3-progress: in-process typed command actor for dynamic q
 CI note: queue push CI 53058079754 is fully green; separate PR CI had macOS in progress and default branch promotion was blocked. Latest candidate branch v0.3-progress contains three new implementation commits and the follow-up fixes; check exact head CI before promotion.
 
 ADR-011: parallel control service candidate, shared reservation policy with batch scheduler; verify hosted CI. Prior queue 5a76a2b is on main after push/PR CI green. Dynamic persistence and IPC are next.
+
+ADR-012 storage candidate: new dynamic_queue module with durable metadata and tests; wire to service commands, requiring trusted job rebinding on reopen.

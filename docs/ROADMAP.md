@@ -28,3 +28,5 @@ ADR-009 candidate: shared origin cooldown and cancellable finalization; remainin
 ADR-010 builds an in-process control boundary with dynamic queue operations; next integrate parallel scheduling and durable registry, then authenticated local IPC with versioned commands. No server API yet.
 
 ADR-011 candidate: parallel control service with shared reservation logic; next persist dynamic scheduling metadata and add local IPC contract.
+
+ADR-012 dynamic journal storage implemented as candidate; integrate with the parallel service.

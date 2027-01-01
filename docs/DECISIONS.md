@@ -48,3 +48,6 @@ See [ADR-010](adr/010-local-control-service.md): bounded command actor with live
 
 ## Parallel control service
 See [ADR-011](adr/011-parallel-control-service.md): common reservation policy for both dispatchers.
+
+## Dynamic journal
+See [ADR-012](adr/012-dynamic-journal.md): durable bounded metadata with caller-provided job rebinding rather than plaintext secrets.
