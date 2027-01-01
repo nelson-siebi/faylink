@@ -60,11 +60,16 @@ async fn refresh(
     selected: Option<TaskId>,
 ) -> Result<(), String> {
     let rows = client.list().await.map_err(error)?;
-    model.reconcile(rows).map_err(|_| "invalid_queue".to_owned())?;
+    model
+        .reconcile(rows)
+        .map_err(|_| "invalid_queue".to_owned())?;
     model.select(selected);
     if let Some(task) = selected {
         if client.protocol_version() == 2
-            && model.rows(QueueFilter::All).iter().any(|row| row.task == task)
+            && model
+                .rows(QueueFilter::All)
+                .iter()
+                .any(|row| row.task == task)
         {
             let mut rows = client.progress(task).await.map_err(error)?;
             if rows.len() != 1 || !model.update_progress(task, rows.remove(0)) {
@@ -78,32 +83,45 @@ async fn refresh(
 
 fn view(model: &mut QueueModel, version: u16, failure: Option<String>) -> Value {
     let now = Instant::now();
-    let rows: Vec<_> = model.rows(QueueFilter::All).into_iter().map(|row| {
-        let actions = model.actions(row.task);
-        let progress = row.progress.map(|p| json!({
-            "attempt":p.attempt,"phase":format!("{:?}",p.phase),
-            "mode":p.mode.map(|m| format!("{m:?}")),
-            "bytes":p.bytes.to_string(),
-            "total":p.total.map(|n|n.to_string()),
-            "durable_bytes":p.durable_bytes.map(|n|n.to_string())
-        }));
-        let metrics = model.transfer_metrics(row.task, now).map(|m| json!({
-            "bytes_per_second":m.bytes_per_second.to_string(),
-            "remaining_seconds":m.remaining_seconds.map(|n|n.to_string())
-        }));
-        json!({
-            "task":key(row.task),"state":format!("{:?}",row.state),
-            "priority":format!("{:?}",row.priority),
-            "bytes":row.bytes.map(|n|n.to_string()),"progress":progress,"metrics":metrics,
-            "actions":{"pause":actions.pause,"resume":actions.resume,"cancel":actions.cancel,
-                        "forget":actions.forget,"reprioritize":actions.reprioritize,
-                        "attach_source":actions.attach_source}
+    let rows: Vec<_> = model
+        .rows(QueueFilter::All)
+        .into_iter()
+        .map(|row| {
+            let actions = model.actions(row.task);
+            let progress = row.progress.map(|p| {
+                json!({
+                    "attempt":p.attempt,"phase":format!("{:?}",p.phase),
+                    "mode":p.mode.map(|m| format!("{m:?}")),
+                    "bytes":p.bytes.to_string(),
+                    "total":p.total.map(|n|n.to_string()),
+                    "durable_bytes":p.durable_bytes.map(|n|n.to_string())
+                })
+            });
+            let metrics = model.transfer_metrics(row.task, now).map(|m| {
+                json!({
+                    "bytes_per_second":m.bytes_per_second.to_string(),
+                    "remaining_seconds":m.remaining_seconds.map(|n|n.to_string())
+                })
+            });
+            json!({
+                "task":key(row.task),"state":format!("{:?}",row.state),
+                "priority":format!("{:?}",row.priority),
+                "bytes":row.bytes.map(|n|n.to_string()),"progress":progress,"metrics":metrics,
+                "actions":{"pause":actions.pause,"resume":actions.resume,"cancel":actions.cancel,
+                            "forget":actions.forget,"reprioritize":actions.reprioritize,
+                            "attach_source":actions.attach_source}
+            })
         })
-    }).collect();
+        .collect();
     let (notices, dropped) = model.take_notices();
-    let notices: Vec<_> = notices.into_iter().map(|n| json!({
-        "task":key(n.task),"kind":format!("{:?}",n.kind)
-    })).collect();
+    let notices: Vec<_> = notices
+        .into_iter()
+        .map(|n| {
+            json!({
+                "task":key(n.task),"kind":format!("{:?}",n.kind)
+            })
+        })
+        .collect();
     json!({
         "ok":failure.is_none(),"error":failure,"fresh":model.is_fresh(),
         "protocol":version,"rows":rows,"notices":notices,"dropped":dropped
@@ -119,8 +137,11 @@ async fn mutate(
         return Err("stale_queue".into());
     }
     let task = match &command {
-        Command::Submit { task } | Command::Pause { task } | Command::Resume { task }
-        | Command::Cancel { task } | Command::Forget { task }
+        Command::Submit { task }
+        | Command::Pause { task }
+        | Command::Resume { task }
+        | Command::Cancel { task }
+        | Command::Forget { task }
         | Command::Reprioritize { task, .. } => id(task).map_err(str::to_owned)?,
         _ => return Err("invalid_operation".into()),
     };
@@ -161,12 +182,21 @@ async fn run() -> Result<(), String> {
     if args.len() != 3 && args.len() != 4 {
         return Err("usage: faylink-desktop-bridge ENGINE MANIFEST QUEUE_STATE [MAX_TASKS]".into());
     }
-    let max_tasks = args.get(3).map(|v| v.parse::<usize>()).transpose()
-        .map_err(|_| "invalid_task_limit".to_owned())?.unwrap_or(4);
+    let max_tasks = args
+        .get(3)
+        .map(|v| v.parse::<usize>())
+        .transpose()
+        .map_err(|_| "invalid_task_limit".to_owned())?
+        .unwrap_or(4);
     let mut client = AsyncProcessClient::spawn(
-        Path::new(&args[0]), Path::new(&args[1]), Some(Path::new(&args[2])),
-        max_tasks, ProcessDeadlines::default(),
-    ).await.map_err(error)?;
+        Path::new(&args[0]),
+        Path::new(&args[1]),
+        Some(Path::new(&args[2])),
+        max_tasks,
+        ProcessDeadlines::default(),
+    )
+    .await
+    .map_err(error)?;
     let mut model = QueueModel::default();
     let version = client.protocol_version();
     model.set_protocol_version(version);
@@ -174,7 +204,9 @@ async fn run() -> Result<(), String> {
     let mut writer = io::stdout().lock();
     loop {
         let mut line = Vec::new();
-        let count = (&mut input).take(MAX_COMMAND + 1).read_until(b'\n', &mut line)
+        let count = (&mut input)
+            .take(MAX_COMMAND + 1)
+            .read_until(b'\n', &mut line)
             .map_err(|_| "input".to_owned())?;
         if count == 0 {
             break;
@@ -185,8 +217,11 @@ async fn run() -> Result<(), String> {
         let command: Command = match serde_json::from_slice(&line) {
             Ok(command) => command,
             Err(_) => {
-                output(&mut writer, &view(&mut model, version, Some("invalid_command".into())))
-                    .map_err(|_| "output".to_owned())?;
+                output(
+                    &mut writer,
+                    &view(&mut model, version, Some("invalid_command".into())),
+                )
+                .map_err(|_| "output".to_owned())?;
                 continue;
             }
         };
