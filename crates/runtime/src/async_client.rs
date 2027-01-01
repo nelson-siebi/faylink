@@ -2,9 +2,9 @@
 //! owns the pipes; the supervisor retains the child handle for cancellation.
 use crate::{
     client::{
-        build_request, decode_response, process_command, random_token, ClientError, ClientSnapshot,
+        build_request, decode_response, process_command, random_token, ClientError, ClientSnapshot, RemoteCode,
     },
-    control::{MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES},
+    control::{CONTROL_VERSION, LEGACY_CONTROL_VERSION, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES},
     inherited_control::{read_bounded, write_bounded},
 };
 use faylink_domain::{Priority, TaskId};
@@ -47,6 +47,7 @@ pub type ClientReply = Result<Vec<ClientSnapshot>, ClientError>;
 
 struct Work {
     id: u32,
+    version: u16,
     command: Value,
     reply: oneshot::Sender<ClientReply>,
 }
@@ -55,6 +56,7 @@ pub struct AsyncProcessClient {
     child: Option<Child>,
     sender: Option<mpsc::Sender<Work>>,
     next_id: u32,
+    version: u16,
     deadlines: ProcessDeadlines,
 }
 
@@ -81,6 +83,7 @@ impl AsyncProcessClient {
             child: Some(child),
             sender: None,
             next_id: 1,
+            version: CONTROL_VERSION,
             deadlines,
         };
         let child = client.child.as_mut().ok_or(ClientError::Closed)?;
@@ -102,11 +105,11 @@ impl AsyncProcessClient {
                 }
                 while let Some(work) = receiver.blocking_recv() {
                     let result = (|| {
-                        let data = build_request(&token, work.id, work.command)?;
+                        let data = build_request(&token, work.version, work.id, work.command)?;
                         write_bounded(&mut input, &data, MAX_REQUEST_BYTES)?;
                         let frame = read_bounded(&mut output, MAX_RESPONSE_BYTES)?
                             .ok_or(ClientError::Closed)?;
-                        decode_response(&frame, work.id)
+                        decode_response(&frame, work.version, work.id)
                     })();
                     let fatal = result
                         .as_ref()
@@ -117,7 +120,13 @@ impl AsyncProcessClient {
                 }
             })?;
         client.sender = Some(sender);
-        client.list().await?;
+        match client.list().await {
+            Err(ClientError::Remote(RemoteCode::UnsupportedVersion)) => {
+                client.version = LEGACY_CONTROL_VERSION;
+                client.list().await?;
+            }
+            result => { result?; }
+        }
         Ok(client)
     }
 
@@ -141,6 +150,7 @@ impl AsyncProcessClient {
         self.next_id = id.checked_add(1).ok_or(ClientError::Closed)?;
         let sender = self.sender.as_ref().ok_or(ClientError::Closed)?.clone();
         let limit = self.deadlines.operation;
+        let version = self.version;
         let (reply, result) = oneshot::channel();
         let mut pending = Pending {
             client: self,
@@ -148,7 +158,7 @@ impl AsyncProcessClient {
         };
         let response = tokio::time::timeout(limit, async {
             sender
-                .send(Work { id, command, reply })
+                .send(Work { id, version, command, reply })
                 .await
                 .map_err(|_| ClientError::Closed)?;
             result.await.map_err(|_| ClientError::Closed)?
@@ -178,7 +188,28 @@ impl AsyncProcessClient {
         self.task("status", task).await
     }
 
+    pub fn protocol_version(&self) -> u16 {
+        self.version
+    }
+
+    pub async fn pause(&mut self, task: TaskId) -> ClientReply {
+        if self.version != CONTROL_VERSION {
+            return Err(ClientError::Remote(RemoteCode::UnsupportedVersion));
+        }
+        self.task("pause", task).await
+    }
+
+    pub async fn resume(&mut self, task: TaskId) -> ClientReply {
+        if self.version != CONTROL_VERSION {
+            return Err(ClientError::Remote(RemoteCode::UnsupportedVersion));
+        }
+        self.task("resume", task).await
+    }
+
     pub async fn progress(&mut self, task: TaskId) -> ClientReply {
+        if self.version != CONTROL_VERSION {
+            return Err(ClientError::Remote(RemoteCode::UnsupportedVersion));
+        }
         self.task("progress", task).await
     }
 
@@ -274,7 +305,7 @@ r, w = sys.stdin.buffer, sys.stdout.buffer
 r.read(32)
 n = struct.unpack('>I', r.read(4))[0]
 q = json.loads(r.read(n))
-a = json.dumps(dict(version=1,request_id=q['request_id'],status='ok',tasks=[])).encode()
+a = json.dumps(dict(version=q['version'],request_id=q['request_id'],status='ok',tasks=[])).encode()
 w.write(struct.pack('>I',len(a))+a)
 w.flush()
 time.sleep(60)
@@ -291,4 +322,36 @@ time.sleep(60)
         );
         assert!(matches!(client.list().await, Err(ClientError::Closed)));
     }
+    #[tokio::test]
+    async fn v1_fallback_disables_new_operations() {
+        let script = r#"
+import sys, struct, json
+r, w = sys.stdin.buffer, sys.stdout.buffer
+r.read(32)
+while True:
+    header = r.read(4)
+    if not header:
+        break
+    n = struct.unpack('>I', header)[0]
+    q = json.loads(r.read(n))
+    if q['version'] == 2:
+        a = dict(version=1,request_id=q['request_id'],status='error',code='unsupported_version')
+    else:
+        a = dict(version=1,request_id=q['request_id'],status='ok',tasks=[])
+    a = json.dumps(a).encode()
+    w.write(struct.pack('>I',len(a))+a)
+    w.flush()
+"#;
+        let mut client = AsyncProcessClient::start(fake(script), [1; 32], ProcessDeadlines::default())
+            .await
+            .unwrap();
+        assert_eq!(client.protocol_version(), 1);
+        assert!(matches!(
+            client.pause(TaskId::new(1).unwrap()).await,
+            Err(ClientError::Remote(RemoteCode::UnsupportedVersion))
+        ));
+        assert!(client.list().await.unwrap().is_empty());
+        assert!(client.shutdown().await.unwrap().success());
+    }
+
 }

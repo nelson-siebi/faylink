@@ -21,15 +21,19 @@ pub struct Actions {
     pub cancel: bool,
     pub reprioritize: bool,
     pub forget: bool,
+    pub pause: bool,
+    pub resume: bool,
 }
 
 impl Actions {
-    fn for_state(state: ClientState) -> Self {
+    fn for_state(state: ClientState, pause_supported: bool) -> Self {
         use ClientState::*;
         Self {
             attach_source: state == AwaitingSource,
-            cancel: matches!(state, AwaitingSource | Queued | Running),
-            reprioritize: matches!(state, AwaitingSource | Queued),
+            cancel: matches!(state, AwaitingSource | Queued | Running) || (pause_supported && state == Paused),
+            reprioritize: matches!(state, AwaitingSource | Queued) || (pause_supported && state == Paused),
+            pause: pause_supported && matches!(state, AwaitingSource | Queued | Running),
+            resume: pause_supported && state == Paused,
             forget: matches!(
                 state,
                 Completed | CompletedPreviously | NeedsReview | Cancelled | Failed
@@ -49,13 +53,14 @@ pub struct QueueModel {
     rows: BTreeMap<u128, ClientSnapshot>,
     selected: Option<TaskId>,
     fresh: bool,
+    pause_supported: bool,
 }
 
 fn group(state: ClientState) -> QueueFilter {
     use ClientState::*;
     match state {
-        Queued | Running | Cancelling => QueueFilter::Active,
-        AwaitingSource | NeedsReview | Failed => QueueFilter::Attention,
+        Queued | Running | Cancelling | Pausing => QueueFilter::Active,
+        AwaitingSource | Paused | NeedsReview | Failed => QueueFilter::Attention,
         Completed | CompletedPreviously | Cancelled => QueueFilter::Finished,
     }
 }
@@ -111,6 +116,11 @@ impl QueueModel {
         self.fresh = false;
     }
 
+    /// Set from the SDK's negotiated protocol, never from a UI preference.
+    pub fn set_protocol_version(&mut self, version: u16) {
+        self.pause_supported = version == faylink_runtime::control::CONTROL_VERSION;
+    }
+
     pub fn is_fresh(&self) -> bool {
         self.fresh
     }
@@ -133,7 +143,7 @@ impl QueueModel {
         }
         self.rows
             .get(&task.get())
-            .map_or_else(Actions::default, |row| Actions::for_state(row.state))
+            .map_or_else(Actions::default, |row| Actions::for_state(row.state, self.pause_supported))
     }
 
     /// Fixed presentation order, not a claim about actual scheduler order.
@@ -257,4 +267,25 @@ mod tests {
         model.disconnected();
         assert!(!model.update_progress(id(1), update));
     }
+    #[test]
+    fn pause_actions_require_negotiated_protocol() {
+        let mut model = QueueModel::default();
+        model
+            .reconcile(vec![
+                row(1, ClientState::Running, Priority::Normal),
+                row(2, ClientState::Paused, Priority::Normal),
+                row(3, ClientState::Pausing, Priority::Normal),
+            ])
+            .unwrap();
+        assert!(!model.actions(id(1)).pause);
+        assert!(!model.actions(id(2)).resume);
+        model.set_protocol_version(2);
+        assert!(model.actions(id(1)).pause);
+        assert!(model.actions(id(2)).resume);
+        assert!(model.actions(id(2)).cancel);
+        assert_eq!(model.actions(id(3)), Actions::default());
+        model.disconnected();
+        assert!(!model.actions(id(2)).resume);
+    }
+
 }

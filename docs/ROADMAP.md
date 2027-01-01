@@ -58,3 +58,5 @@ ADR-023 is a design only for durable pause/resume, schema migration and race sem
 ADR-023 storage migration candidate; next wire pause/resume into service actor before control/UI.
 
 ADR-023 actor candidate; next versioned control API and desktop capability negotiation, plus race and sequential tests.
+
+ADR-024: v2 control and client capability negotiation; next verify full matrix, sequential restart and completion race tests, then desktop speed/ETA.

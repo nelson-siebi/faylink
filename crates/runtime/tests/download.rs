@@ -1067,7 +1067,7 @@ async fn control_protocol_authenticates_and_rejects_untrusted_inputs() {
     assert_eq!(denied["code"], "unauthorized");
     assert!(service.list().await.unwrap().is_empty());
     assert_eq!(
-        send(request(2, &token, json!({"op":"list"}))).await["code"],
+        send(request(3, &token, json!({"op":"list"}))).await["code"],
         "unsupported_version"
     );
     assert_eq!(
@@ -1492,6 +1492,70 @@ async fn queued_pause_and_cancel_are_distinct() {
     assert_eq!(service.pause(task).await.unwrap().state, ServiceState::Paused);
     assert_eq!(service.cancel(task).await.unwrap().state, ServiceState::Cancelled);
     assert!(matches!(service.resume(job).await, Err(ServiceError::InvalidState)));
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+}
+
+#[tokio::test]
+async fn v2_control_pause_and_resume_require_authorized_binding() {
+    use faylink_contracts::PortFuture;
+    use faylink_domain::DownloadError;
+    use faylink_runtime::{
+        control::{JobResolver, LocalControl},
+        ServiceHandle,
+    };
+    use serde_json::{json, Value};
+    struct Resolver(DownloadJob);
+    impl JobResolver for Resolver {
+        fn resolve(&self, task: TaskId) -> PortFuture<'_, DownloadJob> {
+            Box::pin(async move {
+                if self.0.spec.id == task {
+                    Ok(self.0.clone())
+                } else {
+                    Err(DownloadError::SourceUnavailable)
+                }
+            })
+        }
+    }
+    let fixture = Fixture::start();
+    let root = tempdir().unwrap();
+    let job = fixture.job(root.path(), "/file", 1);
+    let task = format!("{:032x}", job.spec.id.get());
+    let slow = runtime(1).with_bandwidth_limit(Some(4096)).unwrap();
+    let (service, worker) = ServiceHandle::start(slow, 4).unwrap();
+    let control = LocalControl::new(service.clone(), Some(Arc::new(Resolver(job.clone()))), [7;32], 2).unwrap();
+    let control = &control;
+    let call = |version, op: &str| {
+        let data = serde_json::to_vec(&json!({
+            "version":version,"request_id":1,"token":"07".repeat(32),
+            "command":{"op":op,"task":task}
+        })).unwrap();
+        async move { serde_json::from_slice::<Value>(&control.handle_frame(&data).await).unwrap() }
+    };
+    assert_eq!(call(2, "submit").await["status"], "ok");
+    assert_eq!(call(1, "pause").await["code"], "unsupported_version");
+    assert_eq!(call(2, "pause").await["status"], "ok");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let response = call(2, "status").await;
+            if response["tasks"][0]["state"] == "paused" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(call(1, "status").await["code"], "unsupported_version");
+    assert_eq!(call(1, "resume").await["code"], "unsupported_version");
+    assert_eq!(call(2, "resume").await["status"], "ok");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if call(2, "status").await["tasks"][0]["state"] == "completed" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(fs::read(job.destination).unwrap(), expected());
     service.shutdown().await.unwrap();
     worker.await.unwrap();
 }

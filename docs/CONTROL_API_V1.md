@@ -74,3 +74,13 @@ durable_bytes); byte counts are decimal strings, and unknown fields are null
 where applicable. Legacy list/status omit this field. Progress is attempt-local
 and best-effort, not a durable completion claim. Unknown or recovered progress
 is omitted. Typed clients expose progress(task).
+
+## Protocol 2 (V0.5 candidate)
+Version 2 adds `pause` and `resume` (task ID only) and pausing/paused states.
+A v2 client probes list and may fall back on a correlated unsupported-version
+response from a v1 engine. V1 does not expose new pause states and explicitly
+refuses requests that would require representing them. The Rust SDK disables
+new commands after fallback. A pause is only confirmed by authoritative state
+after worker join; a verified completion wins a race. Resume is explicit,
+revalidates the manifest binding, preserves ranged checkpoints, and may
+restart a sequential transfer. No arbitrary URL/path is accepted.

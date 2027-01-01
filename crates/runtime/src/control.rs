@@ -11,7 +11,8 @@ use std::sync::Arc;
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
-pub const CONTROL_VERSION: u16 = 1;
+pub const LEGACY_CONTROL_VERSION: u16 = 1;
+pub const CONTROL_VERSION: u16 = 2;
 pub const MAX_REQUEST_BYTES: usize = 16 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 
@@ -44,6 +45,12 @@ enum Operation {
         task: String,
     },
     Cancel {
+        task: String,
+    },
+    Pause {
+        task: String,
+    },
+    Resume {
         task: String,
     },
     Reprioritize {
@@ -128,15 +135,15 @@ struct TaskView {
     progress: Option<ProgressView>,
 }
 
-impl TryFrom<ServiceSnapshot> for TaskView {
-    type Error = Code;
-
-    fn try_from(snapshot: ServiceSnapshot) -> Result<Self, Self::Error> {
+impl TaskView {
+    fn from_snapshot(snapshot: ServiceSnapshot, version: u16) -> Result<Self, Code> {
         let (state, bytes) = match snapshot.state {
             ServiceState::AwaitingSource => ("awaiting_source", None),
             ServiceState::Queued => ("queued", None),
             ServiceState::Running => ("running", None),
             ServiceState::Cancelling => ("cancelling", None),
+            ServiceState::Pausing if version == CONTROL_VERSION => ("pausing", None),
+            ServiceState::Paused if version == CONTROL_VERSION => ("paused", None),
             ServiceState::Pausing | ServiceState::Paused => return Err(Code::UnsupportedVersion),
             ServiceState::Completed(report) => ("completed", Some(report.bytes.to_string())),
             ServiceState::CompletedPreviously => ("completed_previously", None),
@@ -207,9 +214,9 @@ struct Response {
     body: Body,
 }
 
-fn encode(request_id: Option<u32>, body: Body) -> Vec<u8> {
+fn encode(version: u16, request_id: Option<u32>, body: Body) -> Vec<u8> {
     let output = serde_json::to_vec(&Response {
-        version: CONTROL_VERSION,
+        version,
         request_id,
         body,
     })
@@ -218,7 +225,7 @@ fn encode(request_id: Option<u32>, body: Body) -> Vec<u8> {
         return output;
     }
     serde_json::to_vec(&Response {
-        version: CONTROL_VERSION,
+        version,
         request_id,
         body: Body::Error {
             code: Code::ResponseTooLarge,
@@ -278,6 +285,7 @@ impl LocalControl {
     pub async fn handle_frame(&self, frame: &[u8]) -> Vec<u8> {
         if frame.len() > MAX_REQUEST_BYTES {
             return encode(
+                LEGACY_CONTROL_VERSION,
                 None,
                 Body::Error {
                     code: Code::InvalidFrame,
@@ -285,12 +293,13 @@ impl LocalControl {
             );
         }
         let Ok(_permit) = self.in_flight.try_acquire() else {
-            return encode(None, Body::Error { code: Code::Busy });
+            return encode(LEGACY_CONTROL_VERSION, None, Body::Error { code: Code::Busy });
         };
         let request: Request = match serde_json::from_slice(frame) {
             Ok(request) => request,
             Err(_) => {
                 return encode(
+                    LEGACY_CONTROL_VERSION,
                     None,
                     Body::Error {
                         code: Code::InvalidFrame,
@@ -302,6 +311,7 @@ impl LocalControl {
             token_bytes(&request.token).is_some_and(|token| bool::from(self.token.ct_eq(&token)));
         if !authenticated {
             return encode(
+                LEGACY_CONTROL_VERSION,
                 None,
                 Body::Error {
                     code: Code::Unauthorized,
@@ -309,22 +319,23 @@ impl LocalControl {
             );
         }
         let id = Some(request.request_id);
-        if request.version != CONTROL_VERSION {
+        if !matches!(request.version, LEGACY_CONTROL_VERSION | CONTROL_VERSION) {
             return encode(
+                LEGACY_CONTROL_VERSION,
                 id,
                 Body::Error {
                     code: Code::UnsupportedVersion,
                 },
             );
         }
-        let body = match self.dispatch(request.command).await {
+        let body = match self.dispatch(request.command, request.version).await {
             Ok(tasks) => Body::Ok { tasks },
             Err(code) => Body::Error { code },
         };
-        encode(id, body)
+        encode(request.version, id, body)
     }
 
-    async fn dispatch(&self, command: Operation) -> Result<Vec<TaskView>, Code> {
+    async fn dispatch(&self, command: Operation, version: u16) -> Result<Vec<TaskView>, Code> {
         let snapshot = match command {
             Operation::List => {
                 return self
@@ -332,12 +343,12 @@ impl LocalControl {
                     .list()
                     .await?
                     .into_iter()
-                    .map(TaskView::try_from)
+                    .map(|snapshot| TaskView::from_snapshot(snapshot, version))
                     .collect()
             }
             Operation::Progress { task } => {
                 let value = self.service.progress(task_id(&task)?).await?;
-                let mut view = TaskView::try_from(value.snapshot)?;
+                let mut view = TaskView::from_snapshot(value.snapshot, version)?;
                 view.progress = value.progress.map(ProgressView::from);
                 return Ok(vec![view]);
             }
@@ -353,19 +364,37 @@ impl LocalControl {
                 }
                 self.service.submit(job).await?
             }
+            Operation::Pause { task } => {
+                if version != CONTROL_VERSION {
+                    return Err(Code::UnsupportedVersion);
+                }
+                self.service.pause(task_id(&task)?).await?
+            }
+            Operation::Resume { task } => {
+                if version != CONTROL_VERSION {
+                    return Err(Code::UnsupportedVersion);
+                }
+                let id = task_id(&task)?;
+                let resolver = self.resolver.as_ref().ok_or(Code::ResolverUnavailable)?;
+                let job = resolver.resolve(id).await.map_err(|_| Code::SourceRejected)?;
+                if job.spec.id != id {
+                    return Err(Code::SourceRejected);
+                }
+                self.service.resume(job).await?
+            }
             Operation::Status { task } => self.service.status(task_id(&task)?).await?,
             Operation::Cancel { task } => {
                 let id = task_id(&task)?;
-                TaskView::try_from(self.service.status(id).await?)?;
+                TaskView::from_snapshot(self.service.status(id).await?, version)?;
                 self.service.cancel(id).await?
             }
             Operation::Reprioritize { task, priority } => {
                 let id = task_id(&task)?;
-                TaskView::try_from(self.service.status(id).await?)?;
+                TaskView::from_snapshot(self.service.status(id).await?, version)?;
                 self.service.reprioritize(id, priority.into()).await?
             }
             Operation::Forget { task } => self.service.forget(task_id(&task)?).await?,
         };
-        Ok(vec![TaskView::try_from(snapshot)?])
+        Ok(vec![TaskView::from_snapshot(snapshot, version)?])
     }
 }

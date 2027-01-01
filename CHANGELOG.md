@@ -84,3 +84,6 @@
 
 ## Unreleased — pause/resume actor
 - In-process pause intent, matching explicit resume, paused cancellation and recovery tests.
+
+## Unreleased — control protocol v2
+- Negotiated pause/resume and capability-gated desktop actions; trusted source binding only.

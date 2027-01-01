@@ -1,7 +1,7 @@
 //! Typed synchronous SDK for a trusted, parent-owned Faylink executable.
 //! Call from a dedicated thread, not an async executor or UI thread.
 use crate::{
-    control::{CONTROL_VERSION, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES},
+    control::{CONTROL_VERSION, LEGACY_CONTROL_VERSION, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES},
     inherited_control::{read_bounded, write_bounded},
 };
 use faylink_domain::{Priority, TaskId};
@@ -58,6 +58,8 @@ pub enum ClientState {
     Queued,
     Running,
     Cancelling,
+    Pausing,
+    Paused,
     Completed,
     CompletedPreviously,
     NeedsReview,
@@ -207,23 +209,46 @@ struct Response {
 
 pub(crate) fn build_request(
     token: &[u8; 32],
+    version: u16,
     id: u32,
     command: Value,
 ) -> Result<Vec<u8>, ClientError> {
     let token: String = token.iter().map(|b| format!("{b:02x}")).collect();
     serde_json::to_vec(&json!({
-        "version": CONTROL_VERSION, "request_id": id, "token": token, "command": command
+        "version": version, "request_id": id, "token": token, "command": command
     }))
     .map_err(|_| ClientError::Protocol)
 }
 
-pub(crate) fn decode_response(frame: &[u8], id: u32) -> Result<Vec<ClientSnapshot>, ClientError> {
+pub(crate) fn decode_response(
+    frame: &[u8],
+    version: u16,
+    id: u32,
+) -> Result<Vec<ClientSnapshot>, ClientError> {
     let response: Response = serde_json::from_slice(frame).map_err(|_| ClientError::Protocol)?;
-    if response.version != CONTROL_VERSION || response.request_id != Some(id) {
+    if response.request_id != Some(id) {
+        return Err(ClientError::Protocol);
+    }
+    // A v1 engine answers a v2 list probe with its own version and an
+    // explicit unsupported-version error. No mutations precede negotiation.
+    if response.version != version
+        && !(version == CONTROL_VERSION
+            && response.version == LEGACY_CONTROL_VERSION
+            && response.status == "error"
+            && response.tasks.is_none()
+            && response.code == Some(RemoteCode::UnsupportedVersion))
+    {
         return Err(ClientError::Protocol);
     }
     match (response.status.as_str(), response.tasks, response.code) {
-        ("ok", Some(tasks), None) => tasks.into_iter().map(ClientSnapshot::try_from).collect(),
+        ("ok", Some(tasks), None) => {
+            let tasks = tasks.into_iter().map(ClientSnapshot::try_from).collect::<Result<Vec<_>, _>>()?;
+            if version == LEGACY_CONTROL_VERSION && tasks.iter().any(|task|
+                matches!(task.state, ClientState::Pausing | ClientState::Paused)) {
+                return Err(ClientError::Protocol);
+            }
+            Ok(tasks)
+        }
         ("error", None, Some(code)) => Err(ClientError::Remote(code)),
         _ => Err(ClientError::Protocol),
     }
@@ -273,6 +298,7 @@ pub struct ProcessClient {
     output: ChildStdout,
     token: [u8; 32],
     next_id: u32,
+    version: u16,
 }
 
 impl ProcessClient {
@@ -295,25 +321,32 @@ impl ProcessClient {
             output,
             token,
             next_id: 1,
+            version: CONTROL_VERSION,
         };
         let input = client.input.as_mut().ok_or(ClientError::Closed)?;
         input.write_all(&token)?;
         input.flush()?;
         // Verify that the child accepted its manifest and opened the queue.
-        client.list()?;
+        match client.list() {
+            Err(ClientError::Remote(RemoteCode::UnsupportedVersion)) => {
+                client.version = LEGACY_CONTROL_VERSION;
+                client.list()?;
+            }
+            result => { result?; }
+        }
         Ok(client)
     }
 
     fn request(&mut self, command: Value) -> Result<Vec<ClientSnapshot>, ClientError> {
         let id = self.next_id;
         self.next_id = id.checked_add(1).ok_or(ClientError::Closed)?;
-        let data = build_request(&self.token, id, command)?;
+        let data = build_request(&self.token, self.version, id, command)?;
         let input = self.input.as_mut().ok_or(ClientError::Closed)?;
         let result = (|| {
             write_bounded(input, &data, MAX_REQUEST_BYTES)?;
             let frame =
                 read_bounded(&mut self.output, MAX_RESPONSE_BYTES)?.ok_or(ClientError::Closed)?;
-            decode_response(&frame, id)
+            decode_response(&frame, self.version, id)
         })();
         if result
             .as_ref()
@@ -342,7 +375,28 @@ impl ProcessClient {
         self.task("status", task)
     }
 
+    pub fn protocol_version(&self) -> u16 {
+        self.version
+    }
+
+    pub fn pause(&mut self, task: TaskId) -> Result<Vec<ClientSnapshot>, ClientError> {
+        if self.version != CONTROL_VERSION {
+            return Err(ClientError::Remote(RemoteCode::UnsupportedVersion));
+        }
+        self.task("pause", task)
+    }
+
+    pub fn resume(&mut self, task: TaskId) -> Result<Vec<ClientSnapshot>, ClientError> {
+        if self.version != CONTROL_VERSION {
+            return Err(ClientError::Remote(RemoteCode::UnsupportedVersion));
+        }
+        self.task("resume", task)
+    }
+
     pub fn progress(&mut self, task: TaskId) -> Result<Vec<ClientSnapshot>, ClientError> {
+        if self.version != CONTROL_VERSION {
+            return Err(ClientError::Remote(RemoteCode::UnsupportedVersion));
+        }
         self.task("progress", task)
     }
 
@@ -422,10 +476,10 @@ mod tests {
 
     #[test]
     fn progress_accepts_legacy_and_unknown_totals() {
-        let legacy = decode_response(&response(None), 1).unwrap();
+        let legacy = decode_response(&response(None), CONTROL_VERSION, 1).unwrap();
         assert!(legacy[0].progress.is_none());
         let current = response(Some(observation("42", json!("32"))));
-        let progress = decode_response(&current, 1).unwrap()[0].progress.unwrap();
+        let progress = decode_response(&current, CONTROL_VERSION, 1).unwrap()[0].progress.unwrap();
         assert_eq!(progress.bytes, 42);
         assert_eq!(progress.durable_bytes, Some(32));
         assert_eq!(progress.total, None);
@@ -439,7 +493,7 @@ mod tests {
             observation("+1", Value::Null),
         ] {
             assert!(matches!(
-                decode_response(&response(Some(invalid)), 1),
+                decode_response(&response(Some(invalid)), CONTROL_VERSION, 1),
                 Err(ClientError::Protocol)
             ));
         }

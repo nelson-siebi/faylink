@@ -77,3 +77,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-022: bounded attempt-local progress slots and additive single-task progress polling.
 
 - ADR-023 (planned): durable pause/resume requires explicit journal state migration and race tests.
+
+- ADR-024: protocol v2 pause/resume with read-only negotiation and explicit legacy capabilities.
