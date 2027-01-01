@@ -34,7 +34,10 @@ impl DynamicStatus {
     }
 
     fn terminal(self) -> bool {
-        matches!(self, Self::Completed | Self::Cancelled | Self::Failed | Self::NeedsReview)
+        matches!(
+            self,
+            Self::Completed | Self::Cancelled | Self::Failed | Self::NeedsReview
+        )
     }
 }
 
@@ -126,7 +129,8 @@ impl DynamicJournal {
 
     pub fn records(&self) -> Result<Vec<DynamicRecord>, StorageError> {
         let db = self.db.lock().map_err(|_| StorageError::Poisoned)?;
-        let mut stmt = db.prepare("SELECT task,fingerprint,priority,status FROM tasks ORDER BY position")?;
+        let mut stmt =
+            db.prepare("SELECT task,fingerprint,priority,status FROM tasks ORDER BY position")?;
         let mut rows = stmt.query([])?;
         let mut output = Vec::new();
         while let Some(row) = rows.next()? {
@@ -139,7 +143,9 @@ impl DynamicJournal {
             let fingerprint: Vec<u8> = row.get(1)?;
             output.push(DynamicRecord {
                 task,
-                fingerprint: fingerprint.try_into().map_err(|_| StorageError::InvalidCheckpoint)?,
+                fingerprint: fingerprint
+                    .try_into()
+                    .map_err(|_| StorageError::InvalidCheckpoint)?,
                 priority: priority_decode(row.get(2)?)?,
                 status: DynamicStatus::decode(row.get(3)?)?,
             });
@@ -147,7 +153,12 @@ impl DynamicJournal {
         Ok(output)
     }
 
-    pub fn insert(&self, task: TaskId, fingerprint: [u8; 32], priority: Priority) -> Result<(), StorageError> {
+    pub fn insert(
+        &self,
+        task: TaskId,
+        fingerprint: [u8; 32],
+        priority: Priority,
+    ) -> Result<(), StorageError> {
         let mut db = self.db.lock().map_err(|_| StorageError::Poisoned)?;
         let tx = db.transaction()?;
         let count: i64 = tx.query_row("SELECT count(*) FROM tasks", [], |r| r.get(0))?;
@@ -156,7 +167,11 @@ impl DynamicJournal {
         }
         tx.execute(
             "INSERT INTO tasks(task,fingerprint,priority,status) VALUES (?1,?2,?3,0)",
-            params![task_key(task), fingerprint.as_slice(), priority_code(priority)],
+            params![
+                task_key(task),
+                fingerprint.as_slice(),
+                priority_code(priority)
+            ],
         )?;
         tx.commit()?;
         Ok(())
@@ -167,17 +182,40 @@ impl DynamicJournal {
         if db.execute(
             "UPDATE tasks SET priority=?1 WHERE task=?2 AND status=0",
             params![priority_code(priority), task_key(task)],
-        )? != 1 {
+        )? != 1
+        {
             return Err(StorageError::InvalidCheckpoint);
         }
         Ok(())
     }
 
-    pub fn transition(&self, task: TaskId, old: DynamicStatus, new: DynamicStatus) -> Result<(), StorageError> {
-        let valid = matches!((old, new),
-            (DynamicStatus::Pending, DynamicStatus::Running | DynamicStatus::Cancelled | DynamicStatus::NeedsReview)
-            | (DynamicStatus::Running, DynamicStatus::Pending | DynamicStatus::Completed | DynamicStatus::Failed | DynamicStatus::Cancelling | DynamicStatus::Cancelled | DynamicStatus::NeedsReview)
-            | (DynamicStatus::Cancelling, DynamicStatus::Completed | DynamicStatus::Cancelled | DynamicStatus::Failed | DynamicStatus::NeedsReview));
+    pub fn transition(
+        &self,
+        task: TaskId,
+        old: DynamicStatus,
+        new: DynamicStatus,
+    ) -> Result<(), StorageError> {
+        let valid = matches!(
+            (old, new),
+            (
+                DynamicStatus::Pending,
+                DynamicStatus::Running | DynamicStatus::Cancelled | DynamicStatus::NeedsReview
+            ) | (
+                DynamicStatus::Running,
+                DynamicStatus::Pending
+                    | DynamicStatus::Completed
+                    | DynamicStatus::Failed
+                    | DynamicStatus::Cancelling
+                    | DynamicStatus::Cancelled
+                    | DynamicStatus::NeedsReview
+            ) | (
+                DynamicStatus::Cancelling,
+                DynamicStatus::Completed
+                    | DynamicStatus::Cancelled
+                    | DynamicStatus::Failed
+                    | DynamicStatus::NeedsReview
+            )
+        );
         if !valid {
             return Err(StorageError::InvalidCheckpoint);
         }
@@ -185,7 +223,8 @@ impl DynamicJournal {
         if db.execute(
             "UPDATE tasks SET status=?1 WHERE task=?2 AND status=?3",
             params![new as i64, task_key(task), old as i64],
-        )? != 1 {
+        )? != 1
+        {
             return Err(StorageError::InvalidCheckpoint);
         }
         Ok(())
@@ -199,7 +238,8 @@ impl DynamicJournal {
         if db.execute(
             "DELETE FROM tasks WHERE task=?1 AND status=?2",
             params![task_key(task), status as i64],
-        )? != 1 {
+        )? != 1
+        {
             return Err(StorageError::InvalidCheckpoint);
         }
         Ok(())
@@ -218,11 +258,19 @@ mod tests {
         let journal = DynamicJournal::open(root.path(), 2).unwrap();
         journal.insert(a, [1; 32], Priority::Low).unwrap();
         journal.insert(b, [2; 32], Priority::Normal).unwrap();
-        assert!(journal.insert(TaskId::new(3).unwrap(), [3; 32], Priority::Normal).is_err());
+        assert!(journal
+            .insert(TaskId::new(3).unwrap(), [3; 32], Priority::Normal)
+            .is_err());
         journal.reprioritize(a, Priority::High).unwrap();
-        journal.transition(a, DynamicStatus::Pending, DynamicStatus::Running).unwrap();
-        journal.transition(b, DynamicStatus::Pending, DynamicStatus::Running).unwrap();
-        journal.transition(b, DynamicStatus::Running, DynamicStatus::Cancelling).unwrap();
+        journal
+            .transition(a, DynamicStatus::Pending, DynamicStatus::Running)
+            .unwrap();
+        journal
+            .transition(b, DynamicStatus::Pending, DynamicStatus::Running)
+            .unwrap();
+        journal
+            .transition(b, DynamicStatus::Running, DynamicStatus::Cancelling)
+            .unwrap();
         assert!(DynamicJournal::open(root.path(), 2).is_err());
         drop(journal);
         let journal = DynamicJournal::open(root.path(), 2).unwrap();

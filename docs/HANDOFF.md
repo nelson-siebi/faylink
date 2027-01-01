@@ -24,3 +24,5 @@ ADR-011: parallel control service candidate, shared reservation policy with batc
 ADR-012 storage candidate: new dynamic_queue module with durable metadata and tests; wire to service commands, requiring trusted job rebinding on reopen.
 
 ADR-012 integration: ServiceHandle::start_persistent requires existing trusted journal directory. list() exposes AwaitingSource/CompletedPreviously/NeedsReview snapshots; submit matching job to rebind pending after restart. Explicit cancellation persists, orderly shutdown leaves pending tasks for reattachment. No raw URL/path persistence, no autonomous credential resolver. See integration test and await exact CI.
+
+Validation update: a8e6bf3 is on main (all OS green). Dynamic service commit 28ef042 passed compile, Clippy, Rust/Python tests and Linux stress; only formatting failed and follow-up applies exact rustfmt diff. Check corrected CI before promotion.

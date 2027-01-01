@@ -80,3 +80,7 @@ Runtime limits: checkpoint batching, bounded retries and global/per-origin limit
 ADR-012: dynamic SQLite journal storage candidate independently implements capacity, priority, transitions, exclusive recovery and terminal forgetting. Service integration is pending; no raw URLs or paths in the database.
 
 ADR-012 service integration candidate: optional persistent parallel actor with bounded list, metadata-first mutations, matching job rebind, restored priority, conservative existing-output review and orderly shutdown recovery. Integration test reopens service twice, rejects mismatched binding and checks no plaintext test secret in database. Hosted CI pending; caller must reattach authorized source/path after restart.
+
+## Validation follow-up
+- Progress/service commit a8e6bf3: full CI 53059141257 green on Windows, Linux and macOS; promoted to main.
+- Dynamic parallel and persistent actor commit 28ef042: CI 53060010237 passed Clippy, Rust tests, Python tests on all three OS and Linux release/stress; only rustfmt failed. Follow-up applies exact CI formatting; validate the corrected head.

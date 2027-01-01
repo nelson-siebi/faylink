@@ -1,5 +1,7 @@
 //! Bounded batch scheduler; reservations are conservative caps for entire tasks.
-use crate::{blocking, reservations::Reservations, DownloadJob, DownloadReport, Runtime, RuntimeError};
+use crate::{
+    blocking, reservations::Reservations, DownloadJob, DownloadReport, Runtime, RuntimeError,
+};
 use faylink_contracts::Cancellation;
 use faylink_domain::{DownloadError, Priority};
 use faylink_storage::queue::{QueueJournal, QueueStatus};
@@ -78,8 +80,8 @@ impl BatchScheduler {
                 Priority::Normal => 1,
                 Priority::Low => 2,
             });
-        let mut reservations = Reservations::new(self.runtime.config, self.max_tasks)
-            .expect("validated scheduler");
+        let mut reservations =
+            Reservations::new(self.runtime.config, self.max_tasks).expect("validated scheduler");
         let mut active: HashMap<Id, Reservation> = HashMap::new();
         let mut workers = JoinSet::new();
         while !queue.is_empty() || !active.is_empty() {
@@ -89,9 +91,7 @@ impl BatchScheduler {
                 }
             }
             while !queue.is_empty() {
-                let Some(position) = queue
-                    .iter()
-                    .position(|p| reservations.available(&p.origin))
+                let Some(position) = queue.iter().position(|p| reservations.available(&p.origin))
                 else {
                     break;
                 };

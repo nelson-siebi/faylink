@@ -25,8 +25,12 @@ pub(crate) fn binding(job: &DownloadJob) -> Result<[u8; 32], ServiceError> {
     }
     for value in [
         job.source.expose_to_adapter(),
-        job.workspace.to_str().ok_or(ServiceError::BindingMismatch)?,
-        job.destination.to_str().ok_or(ServiceError::BindingMismatch)?,
+        job.workspace
+            .to_str()
+            .ok_or(ServiceError::BindingMismatch)?,
+        job.destination
+            .to_str()
+            .ok_or(ServiceError::BindingMismatch)?,
     ] {
         hash.update((value.len() as u64).to_be_bytes());
         hash.update(value.as_bytes());
@@ -36,7 +40,9 @@ pub(crate) fn binding(job: &DownloadJob) -> Result<[u8; 32], ServiceError> {
 
 pub(crate) async fn persist(
     journal: &Journal,
-    operation: impl FnOnce(&DynamicJournal) -> Result<(), faylink_storage::StorageError> + Send + 'static,
+    operation: impl FnOnce(&DynamicJournal) -> Result<(), faylink_storage::StorageError>
+        + Send
+        + 'static,
 ) -> Result<(), ServiceError> {
     let Some(journal) = journal.clone() else {
         return Ok(());

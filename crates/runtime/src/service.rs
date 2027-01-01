@@ -33,7 +33,14 @@ pub enum ServiceState {
 
 impl ServiceState {
     fn terminal(self) -> bool {
-        matches!(self, Self::Completed(_) | Self::CompletedPreviously | Self::Cancelled | Self::Failed | Self::NeedsReview)
+        matches!(
+            self,
+            Self::Completed(_)
+                | Self::CompletedPreviously
+                | Self::Cancelled
+                | Self::Failed
+                | Self::NeedsReview
+        )
     }
 }
 
@@ -93,9 +100,14 @@ impl ServiceHandle {
         }
         let reservations = Reservations::new(runtime.config, max_tasks)?;
         let (commands, receiver) = mpsc::channel(capacity);
-        let task = tokio::runtime::Handle::try_current()
-            .ok()?
-            .spawn(run(runtime, receiver, capacity, reservations, None, HashMap::new()));
+        let task = tokio::runtime::Handle::try_current().ok()?.spawn(run(
+            runtime,
+            receiver,
+            capacity,
+            reservations,
+            None,
+            HashMap::new(),
+        ));
         Some((Self { commands }, task))
     }
 
@@ -110,8 +122,8 @@ impl ServiceHandle {
         if !(1..=1024).contains(&capacity) {
             return Err(ServiceError::InvalidConfig);
         }
-        let reservations = Reservations::new(runtime.config, max_tasks)
-            .ok_or(ServiceError::InvalidConfig)?;
+        let reservations =
+            Reservations::new(runtime.config, max_tasks).ok_or(ServiceError::InvalidConfig)?;
         let (journal, records) = blocking(move || {
             let journal = Arc::new(DynamicJournal::open(&root, capacity)?);
             let records = journal.records()?;
@@ -119,15 +131,28 @@ impl ServiceHandle {
         })
         .await
         .map_err(|_| ServiceError::Storage)?;
-        let entries = records.into_iter().map(|record| (record.task, Entry::recovered(record))).collect();
+        let entries = records
+            .into_iter()
+            .map(|record| (record.task, Entry::recovered(record)))
+            .collect();
         let (commands, receiver) = mpsc::channel(capacity);
-        let task = tokio::spawn(run(runtime, receiver, capacity, reservations, Some(journal), entries));
+        let task = tokio::spawn(run(
+            runtime,
+            receiver,
+            capacity,
+            reservations,
+            Some(journal),
+            entries,
+        ));
         Ok((Self { commands }, task))
     }
 
     pub async fn list(&self) -> Result<Vec<ServiceSnapshot>, ServiceError> {
         let (reply, result) = oneshot::channel();
-        self.commands.send(Command::List(reply)).await.map_err(|_| ServiceError::Closed)?;
+        self.commands
+            .send(Command::List(reply))
+            .await
+            .map_err(|_| ServiceError::Closed)?;
         result.await.map_err(|_| ServiceError::Closed)
     }
 
@@ -195,7 +220,11 @@ impl Entry {
             destination: None,
             fingerprint: Some(record.fingerprint),
             origin: String::new(),
-            snapshot: ServiceSnapshot { task: record.task, priority: record.priority, state },
+            snapshot: ServiceSnapshot {
+                task: record.task,
+                priority: record.priority,
+                state,
+            },
         }
     }
 }
@@ -215,7 +244,9 @@ async fn destination_exists(destination: PathBuf) -> Result<bool, ServiceError> 
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(_) => Err(DownloadError::Permission.into()),
-    }).await.map_err(|_| ServiceError::Storage)
+    })
+    .await
+    .map_err(|_| ServiceError::Storage)
 }
 
 async fn submit_job(
@@ -229,16 +260,24 @@ async fn submit_job(
     let id = job.spec.id;
     let existing = entries.get(&id);
     if existing.is_some_and(|entry| entry.snapshot.state != ServiceState::AwaitingSource)
-        || entries.values().any(|entry| !entry.snapshot.state.terminal()
-            && entry.destination.as_ref() == Some(&job.destination))
+        || entries.values().any(|entry| {
+            !entry.snapshot.state.terminal() && entry.destination.as_ref() == Some(&job.destination)
+        })
     {
         return Err(ServiceError::Duplicate);
     }
     if existing.is_none() && entries.len() >= capacity {
         return Err(ServiceError::Capacity);
     }
-    let origin = runtime.adapter.origin_key(&job.source).map_err(|_| ServiceError::InvalidSource)?;
-    let fingerprint = if journal.is_some() { Some(binding(&job)?) } else { None };
+    let origin = runtime
+        .adapter
+        .origin_key(&job.source)
+        .map_err(|_| ServiceError::InvalidSource)?;
+    let fingerprint = if journal.is_some() {
+        Some(binding(&job)?)
+    } else {
+        None
+    };
     let priority = if let Some(entry) = existing {
         if entry.fingerprint != fingerprint {
             return Err(ServiceError::BindingMismatch);
@@ -251,14 +290,21 @@ async fn submit_job(
         }
         job.spec.priority
     };
-    let snapshot = ServiceSnapshot { task: id, priority, state: ServiceState::Queued };
-    entries.insert(id, Entry {
-        destination: Some(job.destination.clone()),
-        fingerprint,
-        origin,
-        job: Some(job),
-        snapshot,
-    });
+    let snapshot = ServiceSnapshot {
+        task: id,
+        priority,
+        state: ServiceState::Queued,
+    };
+    entries.insert(
+        id,
+        Entry {
+            destination: Some(job.destination.clone()),
+            fingerprint,
+            origin,
+            job: Some(job),
+            snapshot,
+        },
+    );
     queue.push_back(id);
     Ok(snapshot)
 }
@@ -314,12 +360,20 @@ async fn run(
                 match destination_exists(job.destination.clone()).await {
                     Ok(false) => {}
                     _ => {
-                        let _ = persist(&journal, move |j| j.transition(id, DS::Pending, DS::NeedsReview)).await;
+                        let _ = persist(&journal, move |j| {
+                            j.transition(id, DS::Pending, DS::NeedsReview)
+                        })
+                        .await;
                         entry.snapshot.state = ServiceState::NeedsReview;
                         continue;
                     }
                 }
-                if persist(&journal, move |j| j.transition(id, DS::Pending, DS::Running)).await.is_err() {
+                if persist(&journal, move |j| {
+                    j.transition(id, DS::Pending, DS::Running)
+                })
+                .await
+                .is_err()
+                {
                     entry.snapshot.state = ServiceState::NeedsReview;
                     continue;
                 }
