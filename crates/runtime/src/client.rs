@@ -119,7 +119,11 @@ impl TryFrom<WireProgress> for ClientProgress {
     fn try_from(value: WireProgress) -> Result<Self, Self::Error> {
         let bytes = parse_count(&value.bytes)?;
         let total = value.total.as_deref().map(parse_count).transpose()?;
-        let durable_bytes = value.durable_bytes.as_deref().map(parse_count).transpose()?;
+        let durable_bytes = value
+            .durable_bytes
+            .as_deref()
+            .map(parse_count)
+            .transpose()?;
         if value.attempt == 0 || durable_bytes.is_some_and(|durable| durable > bytes) {
             return Err(ClientError::Protocol);
         }

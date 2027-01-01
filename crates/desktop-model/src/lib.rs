@@ -257,5 +257,4 @@ mod tests {
         model.disconnected();
         assert!(!model.update_progress(id(1), update));
     }
-
 }

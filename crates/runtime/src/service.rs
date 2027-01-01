@@ -77,7 +77,10 @@ type Reply = oneshot::Sender<Response>;
 enum Command {
     Submit(Box<DownloadJob>, Reply),
     Status(TaskId, Reply),
-    Progress(TaskId, oneshot::Sender<Result<ServiceProgress, ServiceError>>),
+    Progress(
+        TaskId,
+        oneshot::Sender<Result<ServiceProgress, ServiceError>>,
+    ),
     List(oneshot::Sender<Vec<ServiceSnapshot>>),
     Priority(TaskId, Priority, Reply),
     Cancel(TaskId, Reply),

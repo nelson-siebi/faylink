@@ -58,3 +58,5 @@ ADR-022: service progress polling and typed SDK; no progress values in legacy li
 ADR-023 planned: do not confuse pause and cancel. See migration, publication race and recovery acceptance criteria before implementation.
 
 Progress wire regression tests now cover absent legacy field, unknown totals, malformed/overflowing counts and durable count invariant. Exact CI required.
+
+CI 53113545538: progress tests passed on Windows/Linux; exact rustfmt corrections applied, await latest head.

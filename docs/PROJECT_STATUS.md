@@ -110,3 +110,5 @@ Validation checkpoint: ADR-018 candidate d49bd48 (run 53071081126) passed Clippy
 ADR-021 V0.5 seed branch: desktop-model crate with bounded authoritative reconciliation, filters, selection and stale action gating. No graphical frontend, live progress or pause/resume yet.
 
 ADR-022 V0.5 candidate: bounded coalesced latest per-task progress slot, additive authenticated progress operation and typed SDK, desktop row update; CI pending.
+
+Progress candidate 679aa7b: Windows/Linux Clippy and tests passed, including real progress and protocol tests (CI 53113545538); only rustfmt failed. Exact Windows formatting applied. macOS pending.

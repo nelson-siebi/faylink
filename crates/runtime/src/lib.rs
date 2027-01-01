@@ -30,8 +30,8 @@ use faylink_storage::StorageError;
 pub use persistent::QueueOutcome;
 pub use policy::RetryPolicy;
 use policy::{wait_retry, AdaptiveController};
-use progress::{ProgressSlot, Reporter};
 pub use progress::{ProgressBus, ProgressEvent, ProgressPhase};
+use progress::{ProgressSlot, Reporter};
 pub use scheduler::BatchScheduler;
 pub use service::{ServiceError, ServiceHandle, ServiceProgress, ServiceSnapshot, ServiceState};
 use std::{
