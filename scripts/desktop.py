@@ -10,7 +10,7 @@ import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog, simpledialog
-from local_catalog import add_download, catalog, revoke_download, session_tasks, validate_session_url
+from local_catalog import add_download, catalog, revoke_download, session_tasks, validate_session_url, take_browser_proposal
 from native_notices import NativeNotices, child_environment
 
 MAX_REPLY = 1024 * 1024 + 1
@@ -69,6 +69,8 @@ class Desktop:
         self.rows = {}
         self.native_notices = NativeNotices()
         self.notify_enabled = tk.BooleanVar(value=False)
+        self.auto_browser_review = tk.BooleanVar(value=False)
+        self.review_scheduled = False
         self.selected = None
         self.root.title("Faylink — Gestionnaire de téléchargements")
         self.root.geometry("1060x650")
@@ -172,6 +174,11 @@ class Desktop:
         self.status = ttk.Label(body, text="Prêt", style="Muted.TLabel")
         self.status.pack(fill="x")
         ttk.Checkbutton(body, text="Notifications système (optionnelles)", variable=self.notify_enabled).pack(anchor="w", pady=(6, 0))
+        review = ttk.Checkbutton(body, text="Ouvrir automatiquement les propositions du navigateur",
+                                 variable=self.auto_browser_review)
+        review.pack(anchor="w")
+        if not self.browser_enabled:
+            review.state(["disabled"])
         self.controls()
 
     def send(self, command):
@@ -229,6 +236,10 @@ class Desktop:
                 except queue.Full:
                     pass
         elif not self.busy and not getattr(self, "dialog_open", False) and self.process.poll() is None:
+            if (self.browser_enabled and self.fresh and self.auto_browser_review.get()
+                    and not self.review_scheduled and (self.inbox / "pending").is_file()):
+                self.review_scheduled = True
+                self.root.after_idle(self.review_browser)
             # Poll continuously, but do not queue overlapping commands.
             if not getattr(self, "poll_pending", False):
                 self.poll_pending = True
@@ -321,24 +332,26 @@ class Desktop:
             button.configure(state="normal" if enabled and actions.get(op) else "disabled")
         self.priority.configure(state="readonly" if enabled and actions.get("reprioritize") else "disabled")
 
-    def browser_download(self):
-        if not self.browser_enabled or not self.fresh or self.busy:
+    def review_browser(self):
+        self.review_scheduled = False
+        if self.auto_browser_review.get():
+            self.browser_download(automatic=True)
+
+    def browser_download(self, automatic=False):
+        if not self.browser_enabled or not self.fresh or self.busy or self.closing or getattr(self, "dialog_open", False):
             return
-        pending = self.inbox / "pending"
+        self.dialog_open = True
         try:
-            with pending.open("rb") as stream:
-                raw = stream.read(4097)
-            if len(raw) > 4096:
-                raise ValueError("oversized proposal")
-            url = raw.decode("utf-8")
-            pending.unlink()
-        except FileNotFoundError:
-            messagebox.showinfo("Faylink", "Aucun lien proposé par le navigateur.", parent=self.root)
-            return
+            url = take_browser_proposal(self.inbox)
+            if url is None:
+                if not automatic:
+                    messagebox.showinfo("Faylink", "Aucun lien proposé par le navigateur.", parent=self.root)
+                return
+            self.new_download(initial=url)
         except (OSError, ValueError):
-            messagebox.showerror("Faylink", "Proposition illisible.", parent=self.root)
-            return
-        self.new_download(initial=url)
+            messagebox.showerror("Faylink", "Proposition illisible ou non autorisée.", parent=self.root)
+        finally:
+            self.dialog_open = False
 
     def new_download(self, initial=None):
         # Modal dialogs may process pending poll callbacks; never enqueue an

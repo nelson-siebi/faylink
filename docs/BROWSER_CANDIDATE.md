@@ -50,3 +50,5 @@ allowed_origins. Linux distribution-specific sandboxed browsers may require
 additional native messaging configuration. Real Firefox acceptance, signing
 and extension-store distribution remain pending; temporary installation is
 not persistent after restarting Firefox. No automatic cancellation.
+
+Enable "Ouvrir automatiquement les propositions du navigateur" in desktop to review eligible incoming links when the engine is ready. The dialog still requires explicit destination selection. Disable the setting to keep manual pickup. No browser transfer is paused, deleted or cancelled.

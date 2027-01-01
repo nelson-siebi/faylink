@@ -160,3 +160,27 @@ def revoke_download(path, task):
         raise ValueError("ambiguous authorization record")
     write_catalog(path, b"".join(kept))
     return True
+
+
+def take_browser_proposal(inbox):
+    """Atomically claim one bounded, non-secret browser proposal for review."""
+    inbox = Path(inbox)
+    pending = inbox / "pending"
+    if not pending.is_file():
+        return None
+    fd, claim = tempfile.mkstemp(prefix=".review-", dir=inbox)
+    os.close(fd)
+    try:
+        try:
+            os.replace(pending, claim)
+        except FileNotFoundError:
+            return None
+        if Path(claim).is_symlink():
+            raise ValueError("invalid browser proposal")
+        with open(claim, "rb") as stream:
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            raise ValueError("oversized browser proposal")
+        return validate_url(raw.decode("utf-8"))
+    finally:
+        os.unlink(claim)

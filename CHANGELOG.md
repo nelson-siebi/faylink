@@ -124,3 +124,5 @@
 - Explicit local link revocation after authoritative task removal (no file deletion).
 
 - Manually authorized HTTPS query links without plaintext URL storage in catalog (candidate).
+
+- Automatic browser proposal review in desktop (opt-in, original browser transfer untouched).

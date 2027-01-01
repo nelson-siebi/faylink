@@ -75,6 +75,18 @@ class DesktopUITest(unittest.TestCase):
                         app.revoke_link()
                     self.assertEqual(manifest.read_bytes(), b"")
                     self.assertEqual(destination.read_bytes(), bytes(range(256)) * 32)
+                    # Exercise opt-in auto-open through the actual event loop.
+                    app.browser_enabled = True
+                    app.inbox = folder / "inbox"
+                    app.inbox.mkdir()
+                    proposed = folder / "proposed.bin"
+                    (app.inbox / "pending").write_text(base + "/file")
+                    with patch("desktop.simpledialog.askstring", return_value=base + "/file"), \
+                         patch("desktop.filedialog.asksaveasfilename", return_value=str(proposed)):
+                        app.auto_browser_review.set(True)
+                        until(lambda: any(row["state"] == "Completed" for row in app.rows.values()))
+                    self.assertEqual(proposed.read_bytes(), bytes(range(256)) * 32)
+                    self.assertFalse((app.inbox / "pending").exists())
                     app.close()
                     until(lambda: app.process.poll() is not None, seconds=40)
                     self.assertEqual(app.process.returncode, 0)

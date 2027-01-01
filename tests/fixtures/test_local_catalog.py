@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from local_catalog import add_download, catalog, validate_url, validate_file_name, revoke_download, session_tasks, validate_session_url
+from local_catalog import add_download, catalog, validate_url, validate_file_name, revoke_download, session_tasks, validate_session_url, take_browser_proposal
 
 
 class CatalogTest(unittest.TestCase):
@@ -70,3 +70,17 @@ class CatalogTest(unittest.TestCase):
                         "https://@example.org/?x", "https://example.org/?x#foo"):
                 with self.assertRaises(ValueError):
                     validate_session_url(bad)
+
+    def test_browser_proposal_claim_and_validation(self):
+        with tempfile.TemporaryDirectory() as work:
+            inbox = Path(work)
+            self.assertIsNone(take_browser_proposal(inbox))
+            (inbox / "pending").write_text("https://example.org/file")
+            self.assertEqual(take_browser_proposal(inbox), "https://example.org/file")
+            self.assertIsNone(take_browser_proposal(inbox))
+            for raw in (b"https://example.org/?token=x", b"x" * 4097):
+                (inbox / "pending").write_bytes(raw)
+                with self.assertRaises(ValueError):
+                    take_browser_proposal(inbox)
+                self.assertFalse((inbox / "pending").exists())
+                self.assertEqual(list(inbox.iterdir()), [])
