@@ -107,3 +107,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-036: generate Chromium and Firefox variants from shared source, with exact per-browser native messaging authorization.
 
 - ADR-037: separate task history from local URL authorization revocation; never delete downloaded bytes.
+
+- ADR-038: explicit memory-only HTTPS session URL binding to a catalog-authorized task, with same-URL resume and no destination from wire.

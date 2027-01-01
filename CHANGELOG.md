@@ -122,3 +122,5 @@
 - Firefox temporary add-on candidate and exact per-user native host registration.
 
 - Explicit local link revocation after authoritative task removal (no file deletion).
+
+- Manually authorized HTTPS query links without plaintext URL storage in catalog (candidate).

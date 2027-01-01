@@ -17,9 +17,16 @@ pub const MAX_REQUEST_BYTES: usize = 16 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 
 /// Resolve only explicitly authorized task identifiers to trusted local jobs.
-/// Never accept an arbitrary source URL or destination path from the wire.
+/// Never accept a destination path from the wire. Session URLs require a
+/// separate explicit resolver authorization, disabled by default.
 pub trait JobResolver: Send + Sync {
     fn resolve(&self, task: TaskId) -> PortFuture<'_, DownloadJob>;
+
+    /// Optional, explicit session-source binding. Default resolvers cannot
+    /// accept a URL from the wire; only a trusted authorization catalog can.
+    fn resolve_session(&self, _task: TaskId, _source: String) -> PortFuture<'_, DownloadJob> {
+        Box::pin(async { Err(faylink_domain::DownloadError::SourceUnavailable) })
+    }
 }
 
 #[derive(Deserialize)]
@@ -37,6 +44,14 @@ enum Operation {
     List,
     Submit {
         task: String,
+    },
+    SubmitSession {
+        task: String,
+        source: String,
+    },
+    ResumeSession {
+        task: String,
+        source: String,
     },
     Status {
         task: String,
@@ -367,6 +382,36 @@ impl LocalControl {
                     return Err(Code::SourceRejected);
                 }
                 self.service.submit(job).await?
+            }
+            Operation::SubmitSession { task, source } => {
+                if version != CONTROL_VERSION {
+                    return Err(Code::UnsupportedVersion);
+                }
+                let id = task_id(&task)?;
+                let resolver = self.resolver.as_ref().ok_or(Code::ResolverUnavailable)?;
+                let job = resolver
+                    .resolve_session(id, source)
+                    .await
+                    .map_err(|_| Code::SourceRejected)?;
+                if job.spec.id != id {
+                    return Err(Code::SourceRejected);
+                }
+                self.service.submit(job).await?
+            }
+            Operation::ResumeSession { task, source } => {
+                if version != CONTROL_VERSION {
+                    return Err(Code::UnsupportedVersion);
+                }
+                let id = task_id(&task)?;
+                let resolver = self.resolver.as_ref().ok_or(Code::ResolverUnavailable)?;
+                let job = resolver
+                    .resolve_session(id, source)
+                    .await
+                    .map_err(|_| Code::SourceRejected)?;
+                if job.spec.id != id {
+                    return Err(Code::SourceRejected);
+                }
+                self.service.resume(job).await?
             }
             Operation::Pause { task } => {
                 if version != CONTROL_VERSION {

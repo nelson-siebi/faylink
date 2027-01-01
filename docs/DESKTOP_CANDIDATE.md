@@ -52,3 +52,6 @@ Native system notices are opt-in per session, aggregated and anonymized; Linux u
 See INSTALL_CANDIDATE.md for per-user shortcut installation and BROWSER_CANDIDATE.md for explicit extension registration.
 
 The desktop "Oublier le lien" action revokes an unused authorization only after a fresh engine snapshot shows no corresponding task. To remove a completed task, first use Retirer, then revoke the link. Downloaded and partial files are not deleted.
+
+## Temporary HTTPS links (candidate)
+The manually entered query-bearing URL is carried only over inherited private pipes, not the manifest or command line. A trusted catalog marker binds its destination and task ID. No arbitrary source override of normal entries; default resolvers reject the session operation. Same exact URL is required to resume; the existing binding and validator hashes are retained, not the URL itself. No cookie/header collection, HTTP secrets, URL rotation, or bypass of authentication. No memory zeroization guarantee; OS swap/crash dumps and server-controlled validators remain outside this claim. The browser continues to reject query-bearing proposals. Hosted Rust and process fixtures pending.

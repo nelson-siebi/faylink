@@ -156,3 +156,5 @@ ADR-035 candidate: standalone per-OS desktop, setup and browser registration bin
 ADR-036 candidate: shared browser implementation with Firefox MV3 manifest and exact per-user native host extension ID registration; packaged both variants; local registration/hash/manifest consistency fixtures pass. Real Firefox acceptance and signing pending.
 
 ADR-037 candidate: explicit revocation of unused local authorization from desktop only when absent from fresh engine rows; terminal task must first be forgotten. Atomic rewrite, no output or partial file deletion. Local unit test passes; real GUI forget/revoke CI fixture extended.
+
+Validation checkpoint: f93f1eb CI 53192020568 all Windows/Linux checks and extracted standalone installer/GUI startup passed; promotion to main rejected by publication control, branch retained. ADR-038 candidate: local catalog session marker, HTTPS query URL via private pipe, resolver default deny, no source override of ordinary tasks, exact URL re-entry for restart/resume. Python catalog fixture passed; Rust and process checks pending. No general credential vault or cookies.

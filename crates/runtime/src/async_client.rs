@@ -192,6 +192,22 @@ impl AsyncProcessClient {
         self.task("submit", task).await
     }
 
+    pub async fn submit_session(&mut self, task: TaskId, source: String) -> ClientReply {
+        self.session("submit_session", task, source).await
+    }
+
+    pub async fn resume_session(&mut self, task: TaskId, source: String) -> ClientReply {
+        self.session("resume_session", task, source).await
+    }
+
+    async fn session(&mut self, op: &str, task: TaskId, source: String) -> ClientReply {
+        if self.version != CONTROL_VERSION {
+            return Err(ClientError::Remote(RemoteCode::UnsupportedVersion));
+        }
+        self.request(json!({"op":op,"task":format!("{:032x}",task.get()),"source":source}))
+            .await
+    }
+
     pub async fn status(&mut self, task: TaskId) -> ClientReply {
         self.task("status", task).await
     }

@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 MAX_CATALOG = 1024 * 1024
 MAX_TASKS = 1024
+SESSION_MARKER = "faylink-session-source"
 
 
 def read_catalog(path):
@@ -41,6 +42,24 @@ def catalog(path):
     return read_catalog(path)[1]
 
 
+def session_tasks(path):
+    data, _ = read_catalog(path)
+    return {f"{int(fields[0], 16):032x}"
+            for fields in csv.reader(data.decode("utf-8").splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE)
+            if fields and len(fields) >= 2 and fields[1] == SESSION_MARKER}
+
+
+def validate_session_url(url):
+    if (not url.isascii() or len(url) > 4096 or not url.startswith("https://")
+            or "?" not in url or "#" in url or any(ord(ch) <= 32 or ord(ch) == 127 or ch == "\\" for ch in url)):
+        raise ValueError("only direct HTTPS session URLs")
+    parts = urlsplit(url)
+    if not parts.hostname or parts.username is not None or parts.password is not None:
+        raise ValueError("invalid HTTPS session URL")
+    _ = parts.port
+    return url
+
+
 def validate_url(url):
     if not 1 <= len(url.encode("utf-8")) <= 4096 or any(
         ord(ch) <= 32 or ord(ch) == 127 or ch == "\\" for ch in url
@@ -66,8 +85,12 @@ def validate_file_name(name, *, windows=False):
         raise ValueError("reserved Windows filename")
 
 
-def add_download(path, url, destination, workspace_root, priority="normal"):
-    url = validate_url(url)
+def add_download(path, url, destination, workspace_root, priority="normal", *, session=False):
+    if session:
+        validate_session_url(url)
+        url = SESSION_MARKER
+    else:
+        url = validate_url(url)
     destination = Path(destination)
     validate_file_name(destination.name, windows=os.name == "nt")
     if os.name == "nt" and destination.drive.startswith(("\\\\?\\", "\\\\.\\")):

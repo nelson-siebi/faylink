@@ -10,7 +10,7 @@ import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog, simpledialog
-from local_catalog import add_download, catalog, revoke_download
+from local_catalog import add_download, catalog, revoke_download, session_tasks, validate_session_url
 from native_notices import NativeNotices, child_environment
 
 MAX_REPLY = 1024 * 1024 + 1
@@ -48,6 +48,7 @@ class Desktop:
         self.manifest = Path(args.manifest).resolve()
         self.workspace_root = Path(args.queue_state).resolve() / "workspaces"
         self.names = catalog(self.manifest)
+        self.session_keys = session_tasks(self.manifest)
         self.inbox = Path.home() / ".faylink" / "browser-inbox"
         self.browser_enabled = self.manifest == (Path.home() / ".faylink" / "authorized.tsv").resolve()
         if self.browser_enabled:
@@ -354,12 +355,18 @@ class Desktop:
                 title="Choisir un nouveau fichier de destination")
             if not destination:
                 return
-            task = add_download(self.manifest, url, destination, self.workspace_root)
+            session = "?" in url
+            if session:
+                validate_session_url(url)
+                if not messagebox.askyesno("Lien temporaire", "Ce lien HTTPS ne sera pas enregistré. Pour reprendre après une pause ou un redémarrage, fournissez exactement le même lien avant son expiration. Continuer ?", parent=self.root):
+                    return
+            task = add_download(self.manifest, url, destination, self.workspace_root, session=session)
             self.names = catalog(self.manifest)
+            self.session_keys = session_tasks(self.manifest)
             self.catalog_keys = list(self.names)
             self.catalog.configure(values=[f"{self.names[key]}  ·  {key.lstrip('0')}" for key in self.catalog_keys])
             self.catalog.current(self.catalog_keys.index(task))
-            self.send({"op": "submit", "task": task})
+            self.send({"op": "submit_session", "task": task, "source": url} if session else {"op": "submit", "task": task})
         except (OSError, ValueError):
             messagebox.showerror("Faylink", "Lien ou destination invalide, ou catalogue inaccessible.", parent=self.root)
         finally:
@@ -381,6 +388,7 @@ class Desktop:
                 return
             if revoke_download(self.manifest, task):
                 self.names = catalog(self.manifest)
+                self.session_keys = session_tasks(self.manifest)
                 self.catalog_keys = list(self.names)
                 self.catalog.configure(values=[f"{self.names[key]}  ·  {key.lstrip('0')}" for key in self.catalog_keys])
                 if self.catalog_keys:
@@ -394,14 +402,37 @@ class Desktop:
             self.dialog_open = False
             self.controls()
 
+    def session_command(self, task, op):
+        if not self.fresh or self.busy or self.closing:
+            return
+        self.dialog_open = True
+        try:
+            source = simpledialog.askstring("Lien temporaire", "Saisissez à nouveau le lien HTTPS exact :", parent=self.root, show="*")
+            if not source:
+                return
+            validate_session_url(source)
+            self.send({"op": op, "task": task, "source": source})
+        except ValueError:
+            messagebox.showerror("Faylink", "Lien HTTPS temporaire invalide.", parent=self.root)
+        finally:
+            self.dialog_open = False
+            self.controls()
+
     def submit(self):
         index = self.catalog.current()
         if index >= 0:
-            self.send({"op": "submit", "task": self.catalog_keys[index]})
+            task = self.catalog_keys[index]
+            if task in self.session_keys:
+                self.session_command(task, "submit_session")
+            else:
+                self.send({"op": "submit", "task": task})
 
     def action(self, op):
         if self.selected:
-            self.send({"op": op, "task": self.selected})
+            if op == "resume" and self.selected in self.session_keys:
+                self.session_command(self.selected, "resume_session")
+            else:
+                self.send({"op": op, "task": self.selected})
 
     def set_priority(self, _event=None):
         if self.selected and self.priority.current() >= 0:

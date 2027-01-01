@@ -64,9 +64,31 @@ class DesktopBridgeTest(unittest.TestCase):
                         self.assertTrue(view["ok"])
                     self.assertEqual(view["rows"][0]["bytes"], "8192")
                     self.assertEqual(destination.read_bytes(), bytes(range(256)) * 32)
+                    # Session-source path accepts only a pre-authorized marker,
+                    # never an arbitrary URL override of a normal task.
+                    source = "https://127.0.0.1:1/file?token=not-in-view"
+                    rejected = call({"op": "submit_session", "task": "1", "source": source})
+                    self.assertFalse(rejected["ok"])
+                    replacement.write_text(
+                        f"2\tfaylink-session-source\t{root / 'session.bin'}\t{root / 'state2'}\n",
+                        encoding="utf-8",
+                    )
+                    os.replace(replacement, manifest)
+                    self.assertTrue(call({"op": "refresh"})["ok"])
+                    self.assertFalse(call({"op": "submit", "task": "2"})["ok"])
+                    self.assertTrue(call({"op": "refresh"})["ok"])
+                    self.assertFalse(call({"op": "submit_session", "task": "2", "source": "http://127.0.0.1:1/?token=not-in-view"})["ok"])
+                    self.assertTrue(call({"op": "refresh"})["ok"])
+                    accepted = call({"op": "submit_session", "task": "2", "source": source})
+                    self.assertTrue(accepted["ok"])
+                    self.assertTrue(any(int(row["task"], 16) == 2 for row in accepted["rows"]))
+                    self.assertNotIn(b"not-in-view", manifest.read_bytes())
                     bridge.stdin.write('{"op":"shutdown"}\n')
                     bridge.stdin.flush()
                     self.assertEqual(bridge.wait(timeout=20), 0)
+                    for path in (root / "queue").rglob("*"):
+                        if path.is_file():
+                            self.assertNotIn(b"not-in-view", path.read_bytes())
                 finally:
                     if bridge.poll() is None:
                         bridge.kill()

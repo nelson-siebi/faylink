@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from local_catalog import add_download, catalog, validate_url, validate_file_name, revoke_download
+from local_catalog import add_download, catalog, validate_url, validate_file_name, revoke_download, session_tasks, validate_session_url
 
 
 class CatalogTest(unittest.TestCase):
@@ -55,3 +55,18 @@ class CatalogTest(unittest.TestCase):
             self.assertEqual((root / "a").read_bytes(), b"do not delete")
             self.assertTrue(revoke_download(path, b))
             self.assertEqual(path.read_bytes(), b"")
+
+    def test_temporary_url_never_written_to_catalog(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            path = root / "tasks.tsv"
+            path.write_bytes(b"")
+            secret = "https://example.org/file?token=not-persisted"
+            task = add_download(path, secret, root / "a", root / "state", session=True)
+            self.assertEqual(session_tasks(path), {task})
+            self.assertNotIn(b"not-persisted", path.read_bytes())
+            self.assertNotIn(b"https://", path.read_bytes())
+            for bad in ("http://example.org/?token=x", "https://u:p@example.org/?x",
+                        "https://@example.org/?x", "https://example.org/?x#foo"):
+                with self.assertRaises(ValueError):
+                    validate_session_url(bad)

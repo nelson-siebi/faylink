@@ -236,6 +236,33 @@ impl ProtocolAdapter for HttpAdapter {
     }
 }
 
+/// A manually authorized session link: HTTPS only, strong syntax checks,
+/// no userinfo, fragments or control characters. Never return the URL in errors.
+pub fn validate_session_url(value: &str) -> Result<(), DownloadError> {
+    if value.len() > 4096
+        || !value.is_ascii()
+        || !value.starts_with("https://")
+        || !value.contains('?')
+        || value.contains(['#', '\\'])
+        || value.bytes().any(|b| b <= 32 || b == 127)
+    {
+        return Err(DownloadError::Permission);
+    }
+    if value[8..]
+        .split(['/', '?'])
+        .next()
+        .is_some_and(|authority| authority.contains('@'))
+    {
+        return Err(DownloadError::Permission);
+    }
+    let source = SourceRef::new(value.to_owned())?;
+    let url = source_url(&source)?;
+    if url.scheme() != "https" || url.query().is_none() {
+        return Err(DownloadError::Permission);
+    }
+    Ok(())
+}
+
 fn source_url(source: &SourceRef) -> Result<Url, DownloadError> {
     let mut url =
         Url::parse(source.expose_to_adapter()).map_err(|_| DownloadError::SourceUnavailable)?;
@@ -271,5 +298,25 @@ fn status_error(status: StatusCode, headers: &reqwest::header::HeaderMap) -> Dow
         412 => DownloadError::SourceChanged,
         408 | 429 | 500..=599 => DownloadError::TransientNetwork,
         _ => DownloadError::InvalidResponse,
+    }
+}
+
+#[cfg(test)]
+mod session_url_tests {
+    use super::validate_session_url;
+
+    #[test]
+    fn session_urls_require_https_without_userinfo() {
+        assert!(validate_session_url("https://example.org/file?token=test").is_ok());
+        for value in [
+            "http://example.org/file?token=test",
+            "https://user:pass@example.org/file?token=test",
+            "https://@example.org/file?token=test",
+            "https://example.org/file?token=test#fragment",
+            "https://example.org/file",
+            "https://example.org/file?x=\n",
+        ] {
+            assert!(validate_session_url(value).is_err());
+        }
     }
 }

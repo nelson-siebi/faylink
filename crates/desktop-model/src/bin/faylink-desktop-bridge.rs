@@ -15,7 +15,7 @@ use std::{
     time::Instant,
 };
 
-const MAX_COMMAND: u64 = 4096;
+const MAX_COMMAND: u64 = 16 * 1024;
 const MAX_RESPONSE: usize = 1024 * 1024;
 const PROGRESS_POLL_BUDGET: usize = 16;
 
@@ -24,6 +24,8 @@ const PROGRESS_POLL_BUDGET: usize = 16;
 enum Command {
     Refresh { task: Option<String> },
     Submit { task: String },
+    SubmitSession { task: String, source: String },
+    ResumeSession { task: String, source: String },
     Pause { task: String },
     Resume { task: String },
     Cancel { task: String },
@@ -137,6 +139,8 @@ async fn mutate(
     }
     let task = match &command {
         Command::Submit { task }
+        | Command::SubmitSession { task, .. }
+        | Command::ResumeSession { task, .. }
         | Command::Pause { task }
         | Command::Resume { task }
         | Command::Cancel { task }
@@ -147,6 +151,10 @@ async fn mutate(
     let action = model.actions(task);
     let result = match command {
         Command::Submit { .. } => client.submit(task).await,
+        Command::SubmitSession { source, .. } => client.submit_session(task, source).await,
+        Command::ResumeSession { source, .. } if action.resume => {
+            client.resume_session(task, source).await
+        }
         Command::Pause { .. } if action.pause => client.pause(task).await,
         Command::Resume { .. } if action.resume => client.resume(task).await,
         Command::Cancel { .. } if action.cancel => client.cancel(task).await,

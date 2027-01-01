@@ -1,7 +1,7 @@
 use faylink_config::{NetworkConfig, Settings};
 use faylink_contracts::{Cancellation, PortFuture, SourceRef};
 use faylink_domain::{DownloadError, Priority, ResourceId, TaskId, TaskSpec};
-use faylink_protocol_http::{HttpAdapter, HttpPolicy};
+use faylink_protocol_http::{validate_session_url, HttpAdapter, HttpPolicy};
 use faylink_runtime::{
     control::JobResolver, inherited_control::serve_inherited, BatchScheduler, DownloadJob,
     DownloadReport, QueueOutcome, QueueStatus, RetryPolicy, Runtime, ServiceHandle,
@@ -176,6 +176,8 @@ fn authorized_catalog(path: &str) -> Result<HashMap<TaskId, DownloadJob>, &'stat
 /// revalidates the complete catalog; durable bindings still protect resumes.
 struct ManifestResolver(String);
 
+const SESSION_MARKER: &str = "faylink-session-source";
+
 impl JobResolver for ManifestResolver {
     fn resolve(&self, task: TaskId) -> PortFuture<'_, DownloadJob> {
         let path = self.0.clone();
@@ -184,7 +186,26 @@ impl JobResolver for ManifestResolver {
                 authorized_catalog(&path)
                     .ok()
                     .and_then(|mut catalog| catalog.remove(&task))
+                    .filter(|job| job.source.expose_to_adapter() != SESSION_MARKER)
                     .ok_or(DownloadError::SourceUnavailable)
+            })
+            .await
+            .map_err(|_| DownloadError::SourceUnavailable)?
+        })
+    }
+
+    fn resolve_session(&self, task: TaskId, source: String) -> PortFuture<'_, DownloadJob> {
+        let path = self.0.clone();
+        Box::pin(async move {
+            validate_session_url(&source)?;
+            tokio::task::spawn_blocking(move || {
+                let mut job = authorized_catalog(&path)
+                    .ok()
+                    .and_then(|mut catalog| catalog.remove(&task))
+                    .filter(|job| job.source.expose_to_adapter() == SESSION_MARKER)
+                    .ok_or(DownloadError::SourceUnavailable)?;
+                job.source = Arc::new(SourceRef::new(source)?);
+                Ok(job)
             })
             .await
             .map_err(|_| DownloadError::SourceUnavailable)?
