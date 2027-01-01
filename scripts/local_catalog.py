@@ -85,6 +85,16 @@ def validate_file_name(name, *, windows=False):
         raise ValueError("reserved Windows filename")
 
 
+def validate_new_destination(destination):
+    destination = Path(destination).absolute()
+    validate_file_name(destination.name, windows=os.name == "nt")
+    if os.name == "nt" and destination.drive.startswith(("\\\\?\\", "\\\\.\\")):
+        raise ValueError("device path not allowed")
+    if destination.exists() or destination.is_symlink() or not destination.parent.is_dir():
+        raise ValueError("choose a new destination")
+    return destination
+
+
 def add_download(path, url, destination, workspace_root, priority="normal", *, session=False):
     if session:
         validate_session_url(url)

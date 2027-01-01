@@ -47,6 +47,10 @@ class DesktopUITest(unittest.TestCase):
 
                     until(lambda: app.fresh and not app.busy)
                     self.assertEqual(len(app.rows), 0)
+                    with patch("desktop.simpledialog.askstring", return_value=None) as private_prompt:
+                        app.new_download(private=True)
+                        self.assertEqual(private_prompt.call_args.kwargs["show"], "*")
+                    self.assertEqual(manifest.read_bytes(), b"")
                     with patch("desktop.simpledialog.askstring", return_value=base + "/file"), \
                          patch("desktop.filedialog.asksaveasfilename", return_value=str(destination)):
                         app.new_download()

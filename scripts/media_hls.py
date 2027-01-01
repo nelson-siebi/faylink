@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from local_catalog import validate_url, validate_file_name
+from local_catalog import validate_url, validate_new_destination
 from native_notices import child_environment
 
 
@@ -161,9 +161,8 @@ def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None):
 
 
 def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4, timeout=1800, cancel=None):
-    engine, output = Path(engine).resolve(strict=True), Path(output).absolute()
-    validate_file_name(output.name, windows=os.name == "nt")
-    if output.suffix.lower() != ".ts" or output.exists() or output.is_symlink() or not output.parent.is_dir():
+    engine, output = Path(engine).resolve(strict=True), validate_new_destination(output)
+    if output.suffix.lower() != ".ts":
         raise ValueError("choose a new .ts destination")
     if not 1 <= max_tasks <= 16 or not 1 <= timeout <= 86400:
         raise ValueError("invalid transfer limits")

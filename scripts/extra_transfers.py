@@ -1,10 +1,9 @@
 """Bounded optional transfer lane; no durable queue or shared rate claims."""
-import os
 import queue
 import threading
 from pathlib import Path
 
-from local_catalog import validate_url, validate_file_name
+from local_catalog import validate_url, validate_new_destination
 from media_hls import download_hls
 from media_dash import download_dash
 from protocol_ftp import download_ftp, parse_source
@@ -28,10 +27,7 @@ class ExtraTransfers:
                 raise ValueError("plaintext opt-in required")
         else:
             raise ValueError("unsupported extra protocol")
-        output = Path(output)
-        validate_file_name(output.name, windows=os.name == "nt")
-        if output.exists() or output.is_symlink() or not output.parent.is_dir():
-            raise ValueError("choose a new destination")
+        output = validate_new_destination(output)
         if kind == "hls" and output.suffix.lower() != ".ts":
             raise ValueError("choose a .ts destination")
         if kind == "dash" and output.suffix.lower() != ".mp4":

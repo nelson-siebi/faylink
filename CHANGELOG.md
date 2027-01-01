@@ -138,3 +138,6 @@
 
 ### DASH candidate
 - Add static single-track SegmentList support in CLI and optional desktop lane, strict XML checks, reuse HTTP batch transport and no-clobber fMP4 assembly.
+
+### Beta preparation
+- Masked private HTTPS URL entry, common optional-protocol destination checks, actual FTP loopback exact bytes and interruption fixture; beta acceptance checklist with verified baseline artifacts.

@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from local_catalog import validate_file_name
+from local_catalog import validate_new_destination
 from media_hls import (MAX_PLAYLIST, MAX_SEGMENTS, MAX_OUTPUT, NoRedirect,
                        origin, check_cancel, batch_fetch)
 
@@ -142,9 +142,8 @@ def assemble_mp4(parts, target, *, max_output=MAX_OUTPUT, cancel=None):
 
 
 def download_dash(engine, url, output, *, max_tasks=2, timeout=1800, cancel=None):
-    engine, output = Path(engine).resolve(strict=True), Path(output).absolute()
-    validate_file_name(output.name, windows=os.name == "nt")
-    if output.suffix.lower() != ".mp4" or output.exists() or output.is_symlink() or not output.parent.is_dir():
+    engine, output = Path(engine).resolve(strict=True), validate_new_destination(output)
+    if output.suffix.lower() != ".mp4":
         raise ValueError("choose a new .mp4 destination")
     if not 1 <= max_tasks <= 16 or not 1 <= timeout <= 86400:
         raise ValueError("invalid transfer limits")

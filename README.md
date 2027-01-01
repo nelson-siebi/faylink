@@ -118,3 +118,5 @@ See [desktop candidate](docs/DESKTOP_CANDIDATE.md), [installation](docs/INSTALL_
 and [browser integration](docs/BROWSER_CANDIDATE.md). Newer development lots
 may be on the `v0.5-desktop-seed` branch pending CI; the main branch only advances
 to a verified checkpoint. These are unsigned candidates, not production releases.
+
+See [Windows/Linux limited beta checklist](docs/BETA_CHECKLIST.md) for the verified candidate artifacts and remaining release gates.

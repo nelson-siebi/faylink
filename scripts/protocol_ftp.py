@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from local_catalog import validate_file_name
+from local_catalog import validate_new_destination
 
 MAX_BYTES = 16 * 1024**3
 
@@ -36,10 +36,7 @@ def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaint
     scheme, host, port, source = parse_source(url)
     if scheme == "ftp" and not allow_plaintext:
         raise ValueError("plaintext requires explicit opt-in")
-    output = Path(output).absolute()
-    validate_file_name(output.name, windows=os.name == "nt")
-    if output.exists() or output.is_symlink() or not output.parent.is_dir():
-        raise ValueError("choose a new destination")
+    output = validate_new_destination(output)
     if not 1 <= max_bytes <= MAX_BYTES or not 1 <= timeout <= 86400:
         raise ValueError("invalid limits")
     deadline = time.monotonic() + timeout

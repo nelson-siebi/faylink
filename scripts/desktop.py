@@ -127,6 +127,8 @@ class Desktop:
         self.revoke.pack(side="left", padx=(8, 0))
         self.new = ttk.Button(bar, text="Nouveau lien", style="Accent.TButton", command=self.new_download)
         self.new.pack(side="left", padx=(8, 0))
+        self.private = ttk.Button(bar, text="Lien privé", command=lambda: self.new_download(private=True))
+        self.private.pack(side="left", padx=(8, 0))
         self.browser = ttk.Button(bar, text="Lien navigateur", command=self.browser_download)
         self.browser.pack(side="left", padx=(8, 0))
         actions_bar = ttk.Frame(body)
@@ -349,6 +351,7 @@ class Desktop:
         key = self.catalog_keys[self.catalog.current()] if self.catalog.current() >= 0 else None
         self.revoke.configure(state="normal" if enabled and key and key not in self.rows else "disabled")
         self.new.configure(state="normal" if enabled else "disabled")
+        self.private.configure(state="normal" if enabled else "disabled")
         self.extra_button.configure(state="normal" if not self.extra.active and not self.closing else "disabled")
         self.extra_cancel.configure(state="normal" if self.extra.active and not self.extra.cancel_event.is_set() else "disabled")
         self.browser.configure(state="normal" if enabled and self.browser_enabled else "disabled")
@@ -377,22 +380,23 @@ class Desktop:
         finally:
             self.dialog_open = False
 
-    def new_download(self, initial=None):
+    def new_download(self, initial=None, private=False):
         # Modal dialogs may process pending poll callbacks; never enqueue an
         # overlapping command. Pause polling until the dialog is dismissed.
         if self.busy or not self.fresh:
             return
         self.dialog_open = True
         try:
-            url = simpledialog.askstring("Nouveau téléchargement",
-                "Confirmez le lien HTTP(S) direct à télécharger :", parent=self.root, initialvalue=initial or "")
+            url = simpledialog.askstring("Lien privé" if private else "Nouveau téléchargement",
+                "Saisissez le lien HTTPS temporaire (masqué) :" if private else "Confirmez le lien HTTP(S) direct à télécharger :",
+                parent=self.root, initialvalue=initial or "", **({"show": "*"} if private else {}))
             if not url:
                 return
             destination = filedialog.asksaveasfilename(parent=self.root,
                 title="Choisir un nouveau fichier de destination")
             if not destination:
                 return
-            session = "?" in url
+            session = private or "?" in url
             if session:
                 validate_session_url(url)
                 if not messagebox.askyesno("Lien temporaire", "Ce lien HTTPS ne sera pas enregistré. Pour reprendre après une pause ou un redémarrage, fournissez exactement le même lien avant son expiration. Continuer ?", parent=self.root):

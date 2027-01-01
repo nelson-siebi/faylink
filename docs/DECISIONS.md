@@ -119,3 +119,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-042: isolated optional desktop protocol lane, one task, cooperative cancellation, wait on shutdown; separate from durable HTTP scheduler until native adapter integration.
 
 - ADR-043: narrow static DASH SegmentList pipeline reuses existing batch helper; no decryption, unknown manifest features fail closed.
+
+- ADR-044: masked explicit temporary URL entry; common optional-transfer output validation; real loopback FTP tests and explicit beta acceptance gates.
