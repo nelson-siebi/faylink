@@ -1,0 +1,261 @@
+//! Transport-independent authenticated local control protocol, version 1.
+//! No listening socket; caller supplies a trusted resolver and local transport.
+use crate::{DownloadJob, ServiceError, ServiceHandle, ServiceSnapshot, ServiceState};
+use faylink_contracts::PortFuture;
+use faylink_domain::{Priority, TaskId};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use subtle::ConstantTimeEq;
+use tokio::sync::Semaphore;
+
+pub const CONTROL_VERSION: u16 = 1;
+pub const MAX_REQUEST_BYTES: usize = 16 * 1024;
+pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+
+/// Resolve only explicitly authorized task identifiers to trusted local jobs.
+/// Never accept an arbitrary source URL or destination path from the wire.
+pub trait JobResolver: Send + Sync {
+    fn resolve(&self, task: TaskId) -> PortFuture<'_, DownloadJob>;
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    version: u16,
+    request_id: u32,
+    token: String,
+    command: Operation,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Operation {
+    List,
+    Submit { task: String },
+    Status { task: String },
+    Cancel { task: String },
+    Reprioritize { task: String, priority: WirePriority },
+    Forget { task: String },
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum WirePriority {
+    Low,
+    Normal,
+    High,
+}
+
+impl From<WirePriority> for Priority {
+    fn from(value: WirePriority) -> Self {
+        match value {
+            WirePriority::Low => Self::Low,
+            WirePriority::Normal => Self::Normal,
+            WirePriority::High => Self::High,
+        }
+    }
+}
+
+impl From<Priority> for WirePriority {
+    fn from(value: Priority) -> Self {
+        match value {
+            Priority::Low => Self::Low,
+            Priority::Normal => Self::Normal,
+            Priority::High => Self::High,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct TaskView {
+    task: String,
+    priority: WirePriority,
+    state: &'static str,
+    bytes: Option<String>,
+}
+
+impl From<ServiceSnapshot> for TaskView {
+    fn from(snapshot: ServiceSnapshot) -> Self {
+        let (state, bytes) = match snapshot.state {
+            ServiceState::AwaitingSource => ("awaiting_source", None),
+            ServiceState::Queued => ("queued", None),
+            ServiceState::Running => ("running", None),
+            ServiceState::Cancelling => ("cancelling", None),
+            ServiceState::Completed(report) => ("completed", Some(report.bytes.to_string())),
+            ServiceState::CompletedPreviously => ("completed_previously", None),
+            ServiceState::NeedsReview => ("needs_review", None),
+            ServiceState::Cancelled => ("cancelled", None),
+            ServiceState::Failed => ("failed", None),
+        };
+        Self {
+            task: format!("{:032x}", snapshot.task.get()),
+            priority: snapshot.priority.into(),
+            state,
+            bytes,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Code {
+    Unauthorized,
+    InvalidFrame,
+    UnsupportedVersion,
+    InvalidId,
+    Busy,
+    ResolverUnavailable,
+    SourceRejected,
+    Closed,
+    Capacity,
+    Duplicate,
+    NotFound,
+    InvalidState,
+    InvalidSource,
+    InvalidConfig,
+    BindingMismatch,
+    Storage,
+    ResponseTooLarge,
+}
+
+impl From<ServiceError> for Code {
+    fn from(error: ServiceError) -> Self {
+        match error {
+            ServiceError::Closed => Self::Closed,
+            ServiceError::Capacity => Self::Capacity,
+            ServiceError::Duplicate => Self::Duplicate,
+            ServiceError::NotFound => Self::NotFound,
+            ServiceError::InvalidState => Self::InvalidState,
+            ServiceError::InvalidSource => Self::InvalidSource,
+            ServiceError::InvalidConfig => Self::InvalidConfig,
+            ServiceError::BindingMismatch => Self::BindingMismatch,
+            ServiceError::Storage => Self::Storage,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum Body {
+    Ok { tasks: Vec<TaskView> },
+    Error { code: Code },
+}
+
+#[derive(Serialize)]
+struct Response {
+    version: u16,
+    request_id: Option<u32>,
+    #[serde(flatten)]
+    body: Body,
+}
+
+fn encode(request_id: Option<u32>, body: Body) -> Vec<u8> {
+    let output = serde_json::to_vec(&Response {
+        version: CONTROL_VERSION,
+        request_id,
+        body,
+    })
+    .expect("fixed response schema");
+    if output.len() <= MAX_RESPONSE_BYTES {
+        return output;
+    }
+    serde_json::to_vec(&Response {
+        version: CONTROL_VERSION,
+        request_id,
+        body: Body::Error { code: Code::ResponseTooLarge },
+    })
+    .expect("fixed error schema")
+}
+
+fn task_id(value: &str) -> Result<TaskId, Code> {
+    if value.len() != 32 || !value.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(Code::InvalidId);
+    }
+    let id = u128::from_str_radix(value, 16).map_err(|_| Code::InvalidId)?;
+    TaskId::new(id).map_err(|_| Code::InvalidId)
+}
+
+fn token_bytes(value: &str) -> Option<[u8; 32]> {
+    if value.len() != 64 || !value.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut result = [0; 32];
+    for (i, byte) in result.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&value[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(result)
+}
+
+pub struct LocalControl {
+    service: ServiceHandle,
+    resolver: Option<Arc<dyn JobResolver>>,
+    token: [u8; 32],
+    in_flight: Semaphore,
+}
+
+impl LocalControl {
+    /// Supply a fresh cryptographically random capability from the OS at
+    /// composition time. The token grants full control of this service.
+    pub fn new(
+        service: ServiceHandle,
+        resolver: Option<Arc<dyn JobResolver>>,
+        token: [u8; 32],
+        max_in_flight: usize,
+    ) -> Option<Self> {
+        if token == [0; 32] || !(1..=64).contains(&max_in_flight) {
+            return None;
+        }
+        Some(Self { service, resolver, token, in_flight: Semaphore::new(max_in_flight) })
+    }
+
+    /// One complete JSON frame. The transport must enforce length before
+    /// allocating it, enforce deadlines and never expose this to the network.
+    pub async fn handle_frame(&self, frame: &[u8]) -> Vec<u8> {
+        if frame.len() > MAX_REQUEST_BYTES {
+            return encode(None, Body::Error { code: Code::InvalidFrame });
+        }
+        let Ok(_permit) = self.in_flight.try_acquire() else {
+            return encode(None, Body::Error { code: Code::Busy });
+        };
+        let request: Request = match serde_json::from_slice(frame) {
+            Ok(request) => request,
+            Err(_) => return encode(None, Body::Error { code: Code::InvalidFrame }),
+        };
+        let authenticated = token_bytes(&request.token)
+            .is_some_and(|token| bool::from(self.token.ct_eq(&token)));
+        if !authenticated {
+            return encode(None, Body::Error { code: Code::Unauthorized });
+        }
+        let id = Some(request.request_id);
+        if request.version != CONTROL_VERSION {
+            return encode(id, Body::Error { code: Code::UnsupportedVersion });
+        }
+        let body = match self.dispatch(request.command).await {
+            Ok(tasks) => Body::Ok { tasks: tasks.into_iter().map(TaskView::from).collect() },
+            Err(code) => Body::Error { code },
+        };
+        encode(id, body)
+    }
+
+    async fn dispatch(&self, command: Operation) -> Result<Vec<ServiceSnapshot>, Code> {
+        let snapshot = match command {
+            Operation::List => return self.service.list().await.map_err(Code::from),
+            Operation::Submit { task } => {
+                let id = task_id(&task)?;
+                let resolver = self.resolver.as_ref().ok_or(Code::ResolverUnavailable)?;
+                let job = resolver.resolve(id).await.map_err(|_| Code::SourceRejected)?;
+                if job.spec.id != id {
+                    return Err(Code::SourceRejected);
+                }
+                self.service.submit(job).await?
+            }
+            Operation::Status { task } => self.service.status(task_id(&task)?).await?,
+            Operation::Cancel { task } => self.service.cancel(task_id(&task)?).await?,
+            Operation::Reprioritize { task, priority } => {
+                self.service.reprioritize(task_id(&task)?, priority.into()).await?
+            }
+            Operation::Forget { task } => self.service.forget(task_id(&task)?).await?,
+        };
+        Ok(vec![snapshot])
+    }
+}

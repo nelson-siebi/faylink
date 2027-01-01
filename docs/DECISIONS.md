@@ -51,3 +51,6 @@ See [ADR-011](adr/011-parallel-control-service.md): common reservation policy fo
 
 ## Dynamic journal
 See [ADR-012](adr/012-dynamic-journal.md): durable bounded metadata with caller-provided job rebinding rather than plaintext secrets.
+
+## Local control protocol
+See [ADR-013](adr/013-control-protocol.md): strict bounded JSON, injected capability and trusted job resolver.

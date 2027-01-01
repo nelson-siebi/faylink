@@ -2,6 +2,7 @@
 //! No server-facing API. Source and paths must be authorized by the local caller.
 mod bandwidth;
 mod cooldown;
+pub mod control;
 mod persistent;
 mod policy;
 mod progress;

@@ -48,3 +48,6 @@
 
 ## Unreleased — persistent dynamic queue
 - Optional SQLite-backed service registry with recoverable pending metadata, durable priority and cancellation, source rebinding, list and terminal snapshots, ambiguous-output review.
+
+## Unreleased — local control protocol
+- Bounded authenticated JSON command handler, version checks, stable redacted responses, explicit authorized resolver and strict negative tests.

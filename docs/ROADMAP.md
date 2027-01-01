@@ -32,3 +32,5 @@ ADR-011 candidate: parallel control service with shared reservation logic; next 
 ADR-012 dynamic journal storage implemented as candidate; integrate with the parallel service.
 
 Dynamic persistence candidate wired into parallel service; next authenticated local API/IPC and authorized source resolver (automatic retrieval is not yet provided).
+
+ADR-013: local control protocol v1 candidate; remaining v0.4 work is user-private IPC transport, token lifecycle, daemon composition, CLI client and security integration tests.

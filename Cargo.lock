@@ -214,7 +214,10 @@ dependencies = [
  "faylink-engine",
  "faylink-protocol-http",
  "faylink-storage",
+ "serde",
+ "serde_json",
  "sha2",
+ "subtle",
  "tempfile",
  "tokio",
 ]

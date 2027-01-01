@@ -1021,3 +1021,54 @@ async fn persistent_dynamic_service_rebinds_after_shutdown_and_checks_output() {
     service.shutdown().await.unwrap();
     worker.await.unwrap();
 }
+
+#[tokio::test]
+async fn control_protocol_authenticates_and_rejects_untrusted_inputs() {
+    use faylink_runtime::control::{JobResolver, LocalControl, MAX_REQUEST_BYTES};
+    use faylink_runtime::ServiceHandle;
+    use serde_json::{json, Value};
+    struct Resolver(std::sync::Mutex<Option<DownloadJob>>);
+    impl JobResolver for Resolver {
+        fn resolve(&self, task: TaskId) -> faylink_contracts::PortFuture<'_, DownloadJob> {
+            Box::pin(async move {
+                let mut job = self.0.lock().unwrap();
+                if job.as_ref().is_some_and(|job| job.spec.id == task) {
+                    return Ok(job.take().unwrap());
+                }
+                Err(faylink_domain::DownloadError::SourceUnavailable)
+            })
+        }
+    }
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let (service, worker) = ServiceHandle::start(runtime(1), 4).unwrap();
+    let job = f.job(root.path(), "/file?secret=hidden", 1);
+    let resolver = Arc::new(Resolver(std::sync::Mutex::new(Some(job))));
+    let control = LocalControl::new(service.clone(), Some(resolver), [7; 32], 2).unwrap();
+    let token = "07".repeat(32);
+    let task = format!("{:032x}", 1);
+    let request = |version, token: &str, command: Value| {
+        serde_json::to_vec(&json!({
+            "version": version, "request_id": 42, "token": token, "command": command
+        })).unwrap()
+    };
+    let control = &control;
+    let send = |frame: Vec<u8>| async move {
+        let bytes = control.handle_frame(&frame).await;
+        serde_json::from_slice::<Value>(&bytes).unwrap()
+    };
+    let denied = send(request(1, &"08".repeat(32), json!({"op":"submit","task":task}))).await;
+    assert_eq!(denied["code"], "unauthorized");
+    assert!(service.list().await.unwrap().is_empty());
+    assert_eq!(send(request(2, &token, json!({"op":"list"}))).await["code"], "unsupported_version");
+    assert_eq!(send(request(1, &token, json!({"op":"status","task":"invalid"}))).await["code"], "invalid_id");
+    assert_eq!(send(request(1, &token, json!({"op":"submit","task":task,"url":"http://example.test"}))).await["code"], "invalid_frame");
+    assert_eq!(send(vec![0; MAX_REQUEST_BYTES + 1]).await["code"], "invalid_frame");
+    let accepted = send(request(1, &token, json!({"op":"submit","task":task}))).await;
+    assert_eq!(accepted["status"], "ok");
+    let listed = send(request(1, &token, json!({"op":"list"}))).await;
+    assert_eq!(listed["tasks"][0]["task"], task);
+    assert!(!listed.to_string().contains("hidden"));
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+}

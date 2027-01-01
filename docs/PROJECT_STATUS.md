@@ -84,3 +84,5 @@ ADR-012 service integration candidate: optional persistent parallel actor with b
 ## Validation follow-up
 - Progress/service commit a8e6bf3: full CI 53059141257 green on Windows, Linux and macOS; promoted to main.
 - Dynamic parallel and persistent actor commit 28ef042: CI 53060010237 passed Clippy, Rust tests, Python tests on all three OS and Linux release/stress; only rustfmt failed. Follow-up applies exact CI formatting; validate the corrected head.
+
+ADR-013 candidate implements authenticated versioned JSON control handler with bounded frames/concurrent calls and redacted task snapshots, plus negative authentication, malformed input, wrong version and resolver tests. No IPC listener or production secret store. Hosted CI pending.

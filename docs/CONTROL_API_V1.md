@@ -1,0 +1,28 @@
+# Faylink local control API v1 — developer contract
+
+Use LocalControl from faylink-runtime. A trusted local transport calls
+handle_frame with a complete UTF-8 JSON frame, maximum 16 KiB. Maximum response
+256 KiB. Generate a fresh random 32-byte capability using OS randomness,
+pass it to LocalControl::new and transmit it securely; never use the example
+placeholder or log it.
+
+Request shape:
+
+    {"version":1,"request_id":42,"token":"<64 hexadecimal digits>","command":{"op":"list"}}
+
+Commands:
+- list: no other fields.
+- submit, status, cancel, forget: task = exactly 32 hexadecimal digits,
+  nonzero; submit resolves a trusted job through the injected JobResolver.
+- reprioritize: task and priority = low, normal or high.
+
+Responses: version, request_id (null on unauthenticated/malformed request),
+status = ok or error. Success contains tasks (a bounded list of snapshots);
+error contains a stable code. State names: awaiting_source, queued, running,
+cancelling, completed, completed_previously, needs_review, cancelled, failed.
+Completed bytes are a decimal string, null otherwise. No URL/path/token
+returned. Do not equate completed_previously with a file existence check.
+
+A transport and executable daemon are not yet provided. Use a user-private
+local transport; never bind this protocol to a public network endpoint.
+See ADR-013 for the trust boundary and outstanding production requirements.
