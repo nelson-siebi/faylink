@@ -23,6 +23,10 @@ Delete the host manifest and, on Windows, its per-user NativeMessagingHosts
 registry key to remove registration; remove the extension in the browser.
 The local inbox under ~/.faylink/browser-inbox is trusted user-only data. It
 stores one direct URL until review. No query, fragment or credential URLs.
-Do not share that directory. No Firefox, automatic capture, streaming, browser
-store distribution or browser UI acceptance yet. A real framed native-host
+Do not share that directory. No Firefox, automatic cancellation/handoff, streaming, browser
+store distribution or real browser UI acceptance yet. A real framed native-host
 subprocess test covers rejection and single-slot behavior on Windows/Linux.
+
+## Optional automatic proposals
+
+Open the extension popup and grant the optional Downloads permission. Only new compatible safe, non-incognito HTTP(S) browser downloads are proposed; redirected, extension-originated and secret-bearing links are skipped. The native inbox still accepts one pending offer. The ordinary transfer is never paused, cancelled or changed. Confirm the URL and destination in Faylink only if you want a separate transfer; manually manage the browser copy. Revoke the permission in the popup to disable proposals. No history enumeration, cookies or host-wide permission. Node contract fixtures mock the browser API; browser UX acceptance remains open.

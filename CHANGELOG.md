@@ -114,3 +114,5 @@
 - Versioned desktop/browser packaging and Windows/Linux per-user installation script (candidate).
 
 - Desktop filename and installer manifest path hardening with negative tests.
+
+- Optional Chromium automatic link proposals with reversible permission and browser contract tests.

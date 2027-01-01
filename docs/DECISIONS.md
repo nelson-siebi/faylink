@@ -99,3 +99,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-032: opt-in bounded native notice delivery, aggregated counts only, no file names or URLs; failure never changes task state.
 
 - ADR-033: per-user versioned install script with full payload checksum validation, no elevation or automatic overwrite; separate durable user data.
+
+- ADR-034: optional browser download event permission; proposal only, no automatic cancellation or duplicate transfer without desktop confirmation.

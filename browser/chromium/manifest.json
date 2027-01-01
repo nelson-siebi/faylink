@@ -1,9 +1,24 @@
 {
   "manifest_version": 3,
   "name": "Faylink — Envoyer un lien",
-  "version": "0.1.0",
-  "description": "Proposer un lien direct à Faylink sans intercepter le téléchargement du navigateur.",
-  "permissions": ["contextMenus", "nativeMessaging", "notifications"],
-  "background": {"service_worker": "background.js"},
-  "icons": {"128": "icon.png"}
+  "version": "0.2.0",
+  "description": "Proposer les liens directs à Faylink, manuellement ou automatiquement sur autorisation.",
+  "permissions": [
+    "contextMenus",
+    "nativeMessaging",
+    "notifications"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "128": "icon.png"
+  },
+  "optional_permissions": [
+    "downloads"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Faylink"
+  }
 }
