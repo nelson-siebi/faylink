@@ -20,7 +20,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def package(binary, output, commit, *, system=None, machine=None, desktop_bridge=None, browser_host=None):
+def package(binary, output, commit, *, system=None, machine=None, desktop_bridge=None, browser_host=None, frozen_dir=None):
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError("invalid git commit")
     system = system or platform.system().lower()
@@ -39,6 +39,8 @@ def package(binary, output, commit, *, system=None, machine=None, desktop_bridge
         desktop_bridge is None or not browser_host.is_file() or browser_host.stat().st_size == 0
     ):
         raise ValueError("missing browser host or desktop bridge")
+    if frozen_dir is not None and desktop_bridge is None:
+        raise ValueError("standalone desktop requires desktop bridge")
     name = f"faylink-{system}-{machine}-{commit[:12]}"
     executable = "faylink.exe" if system == "windows" else "faylink"
     output.mkdir(parents=True, exist_ok=True)
@@ -84,6 +86,21 @@ def package(binary, output, commit, *, system=None, machine=None, desktop_bridge
                 "notices_sha256": digest(staging / "native_notices.py"),
                 "requires": "Python 3 with Tkinter",
             }
+        if frozen_dir is not None:
+            suffix = ".exe" if system == "windows" else ""
+            names = ["faylink-desktop", "faylink-setup"]
+            if browser_host is not None:
+                names.append("faylink-register-browser")
+            for program in names:
+                filename = program + suffix
+                source = frozen_dir / filename
+                if not source.is_file() or not source.stat().st_size:
+                    raise ValueError("missing standalone executable")
+                shutil.copyfile(source, staging / filename)
+                (staging / filename).chmod(0o755)
+                executables.add(filename)
+            metadata["desktop"]["standalone"] = True
+            metadata["desktop"]["requires"] = "System GUI libraries; bundled Python/Tk"
         if browser_host is not None:
             host_name = "faylink-browser-host.exe" if system == "windows" else "faylink-browser-host"
             host = staging / host_name
@@ -126,6 +143,7 @@ def main():
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--desktop", action="store_true", help="include the built desktop bridge and launcher")
     parser.add_argument("--browser", action="store_true", help="include the built browser native host and extension")
+    parser.add_argument("--frozen-dir", type=Path, help="include standalone launcher and installer executables")
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--commit", default=os.environ.get("GITHUB_SHA"))
     args = parser.parse_args()
@@ -141,7 +159,7 @@ def main():
             "faylink-desktop-bridge.exe" if os.name == "nt" else "faylink-desktop-bridge"
         )
     host = ROOT / "target" / "release" / ("faylink-browser-host.exe" if os.name == "nt" else "faylink-browser-host") if args.browser else None
-    archive, checksum = package(binary, args.output, args.commit, desktop_bridge=bridge, browser_host=host)
+    archive, checksum = package(binary, args.output, args.commit, desktop_bridge=bridge, browser_host=host, frozen_dir=args.frozen_dir)
     print(archive)
     print(checksum)
 

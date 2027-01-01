@@ -53,3 +53,27 @@ class InstallTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 installer.install_payload(extracted, root / "versions")
             self.assertFalse((root / "versions").exists())
+
+    def test_standalone_package_and_launcher(self):
+        installer, packager = module("install"), module("package")
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            import os
+            suffix = ".exe" if os.name == "nt" else ""
+            for name in ("engine", "bridge", "host"):
+                (root / name).write_bytes(name.encode())
+            frozen = root / "frozen"
+            frozen.mkdir()
+            for name in ("faylink-desktop", "faylink-setup", "faylink-register-browser"):
+                (frozen / (name + suffix)).write_bytes(name.encode())
+            archive, _ = packager.package(root / "engine", root / "out", "e" * 40,
+                                          desktop_bridge=root / "bridge", browser_host=root / "host",
+                                          frozen_dir=frozen)
+            extracted = root / "extracted"
+            shutil.unpack_archive(archive, extracted)
+            target = installer.install_payload(extracted, root / "versions")
+            self.assertEqual(installer.launch_command(target), [str(target / ("faylink-desktop" + suffix))])
+            self.assertTrue(installer.load_metadata(target)["desktop"]["standalone"])
+            (target / ("faylink-desktop" + suffix)).write_bytes(b"tampered")
+            with self.assertRaises(ValueError):
+                installer.launch_command(target)

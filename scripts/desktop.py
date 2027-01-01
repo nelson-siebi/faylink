@@ -1,6 +1,9 @@
 """Optional native Tk desktop shell. All download behavior lives in Rust."""
 import argparse
 import json
+import os
+import sys
+import time
 import queue
 import subprocess
 import threading
@@ -8,7 +11,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog, simpledialog
 from local_catalog import add_download, catalog
-from native_notices import NativeNotices
+from native_notices import NativeNotices, child_environment
 
 MAX_REPLY = 1024 * 1024 + 1
 STATES = {
@@ -54,6 +57,8 @@ class Desktop:
              str(Path(args.manifest).resolve()), str(Path(args.queue_state).resolve()), str(args.max_tasks)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8", bufsize=1,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            env=child_environment(),
         )
         self.commands = queue.Queue(maxsize=1)
         self.results = queue.Queue(maxsize=1)
@@ -384,13 +389,21 @@ class Desktop:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bridge", required=True)
-    parser.add_argument("--engine", required=True)
+    frozen = getattr(sys, "frozen", False)
+    folder = Path(sys.executable).resolve().parent if frozen else None
+    suffix = ".exe" if os.name == "nt" else ""
+    parser.add_argument("--bridge", default=folder / f"faylink-desktop-bridge{suffix}" if frozen else None, required=not frozen)
+    parser.add_argument("--engine", default=folder / f"faylink{suffix}" if frozen else None, required=not frozen)
+    parser.add_argument("--check-startup", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--queue-state", type=Path, default=Path.home() / ".faylink" / "queue")
     parser.add_argument("--max-tasks", type=int, default=4)
     args = parser.parse_args()
+    if args.check_startup and (args.manifest is None or args.queue_state == Path.home() / ".faylink" / "queue"):
+        parser.error("startup check requires an isolated manifest and queue directory")
     root = tk.Tk()
+    if args.check_startup:
+        root.withdraw()
     try:
         if args.manifest is None:
             data = args.queue_state.parent
@@ -401,13 +414,30 @@ def main():
                     pass
             except FileExistsError:
                 pass
-        Desktop(root, args)
+        app = Desktop(root, args)
     except (OSError, ValueError):
-        messagebox.showerror("Faylink", "Impossible d’ouvrir le moteur ou le manifeste autorisé.")
+        if not args.check_startup:
+            messagebox.showerror("Faylink", "Impossible d’ouvrir le moteur ou le manifeste autorisé.")
         root.destroy()
-        return
+        return 1
+    confirmed = False
+    if args.check_startup:
+        deadline = time.monotonic() + 20
+
+        def check():
+            nonlocal confirmed
+            if app.fresh and not app.busy:
+                confirmed = True
+                app.close()
+            elif app.process.poll() is not None or time.monotonic() >= deadline:
+                app.force_close()
+            else:
+                root.after(80, check)
+
+        root.after(80, check)
     root.mainloop()
+    return 0 if not args.check_startup or (confirmed and app.process.returncode == 0) else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

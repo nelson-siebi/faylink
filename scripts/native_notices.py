@@ -3,6 +3,7 @@ import os
 import queue
 import shutil
 import subprocess
+import sys
 import threading
 
 WINDOWS_NOTIFY = r"""
@@ -37,6 +38,19 @@ def notice_summary(notices, dropped=0):
     return " · ".join(parts)
 
 
+def child_environment():
+    env = os.environ.copy()
+    # PyInstaller prepends its private library directory; unrelated native
+    # programs should use the original system library search path instead.
+    if getattr(sys, "frozen", False) and os.name != "nt":
+        original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if original is None:
+            env.pop("LD_LIBRARY_PATH", None)
+        else:
+            env["LD_LIBRARY_PATH"] = original
+    return env
+
+
 def deliver(body):
     if not body:
         return False
@@ -46,14 +60,14 @@ def deliver(body):
             if not executable:
                 return False
             subprocess.run([executable, "-NoProfile", "-NonInteractive", "-Command", WINDOWS_NOTIFY],
-                           env=dict(os.environ, FAYLINK_NOTICE_BODY=body), timeout=10, check=True,
+                           env=dict(child_environment(), FAYLINK_NOTICE_BODY=body), timeout=10, check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         else:
             executable = shutil.which("notify-send")
             if not executable:
                 return False
-            subprocess.run([executable, "--app-name=Faylink", "Faylink", body], timeout=5, check=True,
+            subprocess.run([executable, "--app-name=Faylink", "Faylink", body], timeout=5, check=True, env=child_environment(),
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
     except (OSError, subprocess.SubprocessError):

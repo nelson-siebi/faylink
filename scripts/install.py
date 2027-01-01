@@ -37,6 +37,8 @@ def load_metadata(source):
     suffix = ".exe" if os.name == "nt" else ""
     required = {f"faylink{suffix}", f"faylink-desktop-bridge{suffix}", "desktop.py",
                 "local_catalog.py", "native_notices.py", "install.py"}
+    if meta.get("desktop", {}).get("standalone"):
+        required.update({f"faylink-desktop{suffix}", f"faylink-setup{suffix}"})
     if not required.issubset(files):
         raise ValueError("incomplete desktop package")
     for name, expected in files.items():
@@ -84,6 +86,8 @@ def install_payload(source, root):
 
 def launch_command(target):
     suffix = ".exe" if os.name == "nt" else ""
+    if load_metadata(target).get("desktop", {}).get("standalone"):
+        return [str(target / f"faylink-desktop{suffix}")]
     python = Path(sys.executable).resolve()
     if os.name == "nt" and python.with_name("pythonw.exe").is_file():
         python = python.with_name("pythonw.exe")
@@ -137,22 +141,26 @@ def create_shortcut(target):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parent)
+    frozen = getattr(sys, "frozen", False)
+    parser.add_argument("--source", type=Path, default=Path(sys.executable if frozen else __file__).resolve().parent)
     parser.add_argument("--root", type=Path)
     parser.add_argument("--no-shortcut", action="store_true")
     args = parser.parse_args()
     if platform.system() not in ("Windows", "Linux"):
         parser.error("Windows and Linux only")
     try:
-        import tkinter  # noqa: F401 -- check prerequisite before installation
+        if not load_metadata(args.source).get("desktop", {}).get("standalone"):
+            if frozen:
+                raise ValueError("frozen installer requires standalone desktop")
+            import tkinter  # noqa: F401 -- check prerequisite before legacy installation
         root = args.root or (Path(os.environ["LOCALAPPDATA"]) / "Faylink" / "versions"
                              if os.name == "nt" else
                              Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "faylink" / "versions")
         target = install_payload(args.source, root)
         print("Installed:", target)
+        print("Launch:", subprocess.list2cmdline(launch_command(target)))
         if not args.no_shortcut:
             print("Shortcut:", create_shortcut(target))
-        print("Launch:", subprocess.list2cmdline(launch_command(target)))
     except (OSError, ValueError, ImportError, KeyError, subprocess.SubprocessError):
         parser.exit(1, "Installation failed; verify archive integrity, platform, Python/Tk and destination.\n")
 

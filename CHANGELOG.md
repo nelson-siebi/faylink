@@ -116,3 +116,5 @@
 - Desktop filename and installer manifest path hardening with negative tests.
 
 - Optional Chromium automatic link proposals with reversible permission and browser contract tests.
+
+- Standalone desktop, installer and browser registration build candidate; extracted startup CI gate.

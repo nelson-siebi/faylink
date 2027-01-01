@@ -100,3 +100,5 @@ Graphical smoke fixture: actual Tk window against real Rust child, mocked user i
 Security hardening: reserved Windows device and alternate-stream destination names rejected by desktop catalog, installer path-traversal/tamper fixtures, explicit threat boundary in SECURITY.md. Local 18 tests passed, four platform/display/native executable tests skipped pending hosted CI. Production security audit, signing and credential vault still open.
 
 Validation checkpoint: 0690964 run 53155172487 passed all checks on Windows/Linux, including graphical and package tests, promoted to main. ADR-034 candidate: Chromium opt-in automatic proposal for new eligible downloads, no cancel/pause or credential access. Three Node browser contract tests pass; actual browser acceptance remains required.
+
+ADR-035 candidate: standalone per-OS desktop, setup and browser registration binaries with bundled Python/Tk, default relative engine paths, per-file checksum verification, extracted actual-binary startup smoke after packaging. Local synthetic archive and tamper tests pass; PyInstaller build and hosted runtime tests pending. No signing, macOS, or system-level install.

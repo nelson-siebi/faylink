@@ -30,3 +30,21 @@ To uninstall, close the app and remove the version-specific Start Menu or
 user profile unless you intentionally want to lose queue data. No automatic
 updates, signed installers, MSIX/DEB packages or bundled Python/Tk yet.
 The installer is a per-user installation script, not a signed native installer.
+
+## Standalone candidate (new build option)
+
+When the verified archive BUILD.json declares desktop.standalone, the
+distribution contains bundled Python/Tk and three platform-native executables.
+On Windows, run faylink-setup.exe from the extracted directory, or run
+faylink-desktop.exe directly without installing. On Linux run
+./faylink-setup or ./faylink-desktop. Keep the engine and bridge in the same
+directory; any required system GUI libraries must be installed. Register a
+browser with faylink-register-browser (append .exe on Windows), using the same
+arguments as register_browser.py. All bundled binaries are checksummed.
+
+CI builds locally per OS using PyInstaller 6.22.3, then extracts the candidate,
+executes the actual bundled installer into a temporary version directory and
+starts the bundled GUI against its real engine and bridge. Source-level GUI
+transfer tests remain separate. The bundle is unsigned; no claim of support
+for every Linux distribution, Defender acceptance, self-update or installer
+signature. Standalone validation is pending until both hosted runs pass.

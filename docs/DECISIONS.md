@@ -101,3 +101,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-033: per-user versioned install script with full payload checksum validation, no elevation or automatic overwrite; separate durable user data.
 
 - ADR-034: optional browser download event permission; proposal only, no automatic cancellation or duplicate transfer without desktop confirmation.
+
+- ADR-035: optional standalone Python/Tk distribution alongside source launcher, platform-specific build and extracted installer/GUI smoke gates.
