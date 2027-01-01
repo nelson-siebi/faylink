@@ -1396,3 +1396,102 @@ async fn service_progress_reports_real_checkpoint_bytes_before_completion() {
     service.shutdown().await.unwrap();
     worker.await.unwrap();
 }
+
+#[tokio::test]
+async fn durable_pause_reopens_and_resumes_matching_ranged_job() {
+    use faylink_runtime::{ServiceError, ServiceHandle, ServiceState};
+    let fixture = Fixture::start();
+    let root = tempdir().unwrap();
+    let journal = root.path().join("queue");
+    fs::create_dir(&journal).unwrap();
+    let job = fixture.job(root.path(), "/file", 1);
+    let task = job.spec.id;
+    let slow = runtime(1).with_bandwidth_limit(Some(4096)).unwrap();
+    let (service, worker) = ServiceHandle::start_persistent(slow, 4, 1, journal.clone())
+        .await
+        .unwrap();
+    service.submit(job.clone()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let view = service.progress(task).await.unwrap();
+            if view.progress.and_then(|p| p.durable_bytes).unwrap_or(0) >= 1024 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        service.pause(task).await.unwrap().state,
+        ServiceState::Pausing
+    );
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let state = service.status(task).await.unwrap().state;
+            if state == ServiceState::Paused {
+                break;
+            }
+            assert_eq!(state, ServiceState::Pausing);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!job.destination.exists());
+    service.reprioritize(task, Priority::High).await.unwrap();
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+
+    let (service, worker) = ServiceHandle::start_persistent(runtime(1), 4, 1, journal)
+        .await
+        .unwrap();
+    assert_eq!(service.status(task).await.unwrap().state, ServiceState::Paused);
+    assert_eq!(service.status(task).await.unwrap().priority, Priority::High);
+    assert!(matches!(
+        service.submit(job.clone()).await,
+        Err(ServiceError::Duplicate)
+    ));
+    let mut wrong = job.clone();
+    wrong.destination = root.path().join("wrong");
+    assert!(matches!(
+        service.resume(wrong).await,
+        Err(ServiceError::BindingMismatch)
+    ));
+    service.resume(job.clone()).await.unwrap();
+    let report = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match service.status(task).await.unwrap().state {
+                ServiceState::Completed(report) => break report,
+                ServiceState::Queued | ServiceState::Running => {}
+                other => panic!("unexpected resumed state: {other:?}"),
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(report.resumed_bytes >= 1024);
+    assert_eq!(fs::read(job.destination).unwrap(), expected());
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+}
+
+#[tokio::test]
+async fn queued_pause_and_cancel_are_distinct() {
+    use faylink_runtime::{ServiceError, ServiceHandle, ServiceState};
+    let fixture = Fixture::start();
+    let root = tempdir().unwrap();
+    let slow = runtime(1).with_bandwidth_limit(Some(1024)).unwrap();
+    let (service, worker) = ServiceHandle::start(slow, 4).unwrap();
+    service.submit(fixture.job(root.path(), "/file", 1)).await.unwrap();
+    let job = fixture.job(root.path(), "/file", 2);
+    let task = job.spec.id;
+    service.submit(job.clone()).await.unwrap();
+    assert_eq!(service.pause(task).await.unwrap().state, ServiceState::Paused);
+    assert_eq!(service.pause(task).await.unwrap().state, ServiceState::Paused);
+    assert_eq!(service.cancel(task).await.unwrap().state, ServiceState::Cancelled);
+    assert!(matches!(service.resume(job).await, Err(ServiceError::InvalidState)));
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+}

@@ -62,3 +62,5 @@ Progress wire regression tests now cover absent legacy field, unknown totals, ma
 CI 53113545538: progress tests passed on Windows/Linux; exact rustfmt corrections applied, await latest head.
 
 ADR-023 storage implemented as candidate: DynamicJournal adds Pausing/Paused, preserves v1 metadata and rejects newer schema. Exact CI required; next actor transitions and binding revalidation.
+
+ADR-023 actor candidate: in-process pause/resume with persisted intent, conservative publication check and retained binding. Tests cover durable ranged resume after restart and queued pause/cancel. Next V2 control negotiation and sequential restart tests.

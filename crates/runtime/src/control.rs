@@ -128,26 +128,29 @@ struct TaskView {
     progress: Option<ProgressView>,
 }
 
-impl From<ServiceSnapshot> for TaskView {
-    fn from(snapshot: ServiceSnapshot) -> Self {
+impl TryFrom<ServiceSnapshot> for TaskView {
+    type Error = Code;
+
+    fn try_from(snapshot: ServiceSnapshot) -> Result<Self, Self::Error> {
         let (state, bytes) = match snapshot.state {
             ServiceState::AwaitingSource => ("awaiting_source", None),
             ServiceState::Queued => ("queued", None),
             ServiceState::Running => ("running", None),
             ServiceState::Cancelling => ("cancelling", None),
+            ServiceState::Pausing | ServiceState::Paused => return Err(Code::UnsupportedVersion),
             ServiceState::Completed(report) => ("completed", Some(report.bytes.to_string())),
             ServiceState::CompletedPreviously => ("completed_previously", None),
             ServiceState::NeedsReview => ("needs_review", None),
             ServiceState::Cancelled => ("cancelled", None),
             ServiceState::Failed => ("failed", None),
         };
-        Self {
+        Ok(Self {
             task: format!("{:032x}", snapshot.task.get()),
             priority: snapshot.priority.into(),
             state,
             bytes,
             progress: None,
-        }
+        })
     }
 }
 
@@ -324,17 +327,17 @@ impl LocalControl {
     async fn dispatch(&self, command: Operation) -> Result<Vec<TaskView>, Code> {
         let snapshot = match command {
             Operation::List => {
-                return Ok(self
+                return self
                     .service
                     .list()
                     .await?
                     .into_iter()
-                    .map(TaskView::from)
-                    .collect())
+                    .map(TaskView::try_from)
+                    .collect()
             }
             Operation::Progress { task } => {
                 let value = self.service.progress(task_id(&task)?).await?;
-                let mut view = TaskView::from(value.snapshot);
+                let mut view = TaskView::try_from(value.snapshot)?;
                 view.progress = value.progress.map(ProgressView::from);
                 return Ok(vec![view]);
             }
@@ -351,14 +354,18 @@ impl LocalControl {
                 self.service.submit(job).await?
             }
             Operation::Status { task } => self.service.status(task_id(&task)?).await?,
-            Operation::Cancel { task } => self.service.cancel(task_id(&task)?).await?,
+            Operation::Cancel { task } => {
+                let id = task_id(&task)?;
+                TaskView::try_from(self.service.status(id).await?)?;
+                self.service.cancel(id).await?
+            }
             Operation::Reprioritize { task, priority } => {
-                self.service
-                    .reprioritize(task_id(&task)?, priority.into())
-                    .await?
+                let id = task_id(&task)?;
+                TaskView::try_from(self.service.status(id).await?)?;
+                self.service.reprioritize(id, priority.into()).await?
             }
             Operation::Forget { task } => self.service.forget(task_id(&task)?).await?,
         };
-        Ok(vec![snapshot.into()])
+        Ok(vec![TaskView::try_from(snapshot)?])
     }
 }

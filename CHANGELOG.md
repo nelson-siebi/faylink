@@ -81,3 +81,6 @@
 
 ## Unreleased — pause journal foundation
 - Transactional v1-to-v2 dynamic queue migration and explicit pause intent states.
+
+## Unreleased — pause/resume actor
+- In-process pause intent, matching explicit resume, paused cancellation and recovery tests.

@@ -25,6 +25,8 @@ pub enum ServiceState {
     Queued,
     Running,
     Cancelling,
+    Pausing,
+    Paused,
     Completed(DownloadReport),
     CompletedPreviously,
     NeedsReview,
@@ -84,6 +86,8 @@ enum Command {
     List(oneshot::Sender<Vec<ServiceSnapshot>>),
     Priority(TaskId, Priority, Reply),
     Cancel(TaskId, Reply),
+    Pause(TaskId, Reply),
+    Resume(Box<DownloadJob>, Reply),
     Forget(TaskId, Reply),
     Shutdown(oneshot::Sender<()>),
 }
@@ -204,6 +208,18 @@ impl ServiceHandle {
         self.request(|reply| Command::Cancel(task, reply)).await
     }
 
+    /// Request a pause; Running becomes Pausing until its worker joins.
+    pub async fn pause(&self, task: TaskId) -> Response {
+        self.request(|reply| Command::Pause(task, reply)).await
+    }
+
+    /// Resume only an explicitly authorized matching job. Recovered pauses
+    /// require the trusted caller to re-resolve the original binding.
+    pub async fn resume(&self, job: DownloadJob) -> Response {
+        self.request(|reply| Command::Resume(Box::new(job), reply))
+            .await
+    }
+
     pub async fn forget(&self, task: TaskId) -> Response {
         self.request(|reply| Command::Forget(task, reply)).await
     }
@@ -235,6 +251,7 @@ impl Entry {
             DS::Completed => ServiceState::CompletedPreviously,
             DS::Cancelled => ServiceState::Cancelled,
             DS::Failed => ServiceState::Failed,
+            DS::Paused => ServiceState::Paused,
             _ => ServiceState::NeedsReview,
         };
         Self {
@@ -333,6 +350,60 @@ async fn submit_job(
     Ok(snapshot)
 }
 
+async fn resume_job(
+    runtime: &Runtime,
+    entries: &mut HashMap<TaskId, Entry>,
+    queue: &mut VecDeque<TaskId>,
+    journal: &Journal,
+    job: DownloadJob,
+) -> Response {
+    let id = job.spec.id;
+    let entry = entries.get(&id).ok_or(ServiceError::NotFound)?;
+    if entry.snapshot.state != ServiceState::Paused {
+        return Err(ServiceError::InvalidState);
+    }
+    let previous = match entry.fingerprint {
+        Some(fingerprint) => fingerprint,
+        None => binding(entry.job.as_ref().ok_or(ServiceError::BindingMismatch)?)?,
+    };
+    if binding(&job)? != previous {
+        return Err(ServiceError::BindingMismatch);
+    }
+    if entries.iter().any(|(other, entry)| {
+        *other != id
+            && !entry.snapshot.state.terminal()
+            && entry.destination.as_ref() == Some(&job.destination)
+    }) {
+        return Err(ServiceError::Duplicate);
+    }
+    let origin = runtime
+        .adapter
+        .origin_key(&job.source)
+        .map_err(|_| ServiceError::InvalidSource)?;
+    let entry = entries.get_mut(&id).expect("paused entry");
+    if !matches!(destination_exists(job.destination.clone()).await, Ok(false)) {
+        persist(journal, move |j| j.transition(id, DS::Paused, DS::NeedsReview)).await?;
+        entry.snapshot.state = ServiceState::NeedsReview;
+        entry.job = None;
+        return Ok(entry.snapshot);
+    }
+    persist(journal, move |j| j.transition(id, DS::Paused, DS::Pending)).await?;
+    entry.destination = Some(job.destination.clone());
+    entry.origin = origin;
+    entry.job = Some(job);
+    entry.progress = ProgressSlot::default();
+    entry.snapshot.state = ServiceState::Queued;
+    queue.push_back(id);
+    Ok(entry.snapshot)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StopIntent {
+    None,
+    Cancel,
+    Pause,
+}
+
 fn rank(priority: Priority) -> u8 {
     match priority {
         Priority::High => 0,
@@ -346,7 +417,7 @@ struct Active {
     cancellation: Cancellation,
     origin: String,
     workers: u32,
-    user_cancelled: bool,
+    intent: StopIntent,
 }
 
 async fn run(
@@ -403,6 +474,7 @@ async fn run(
                 }
             }
             job.spec.priority = entry.snapshot.priority;
+            entry.job = Some(job.clone());
             entry.snapshot.state = ServiceState::Running;
             let cancellation = Cancellation::default();
             let token = cancellation.clone();
@@ -416,7 +488,7 @@ async fn run(
                 cancellation,
                 origin: entry.origin.clone(),
                 workers: runtime.config.origin_workers(),
-                user_cancelled: false,
+                intent: StopIntent::None,
             };
             let handle = workers.spawn(async move { runtime.download(&job, &token).await });
             active.insert(handle.id(), reservation);
@@ -451,7 +523,7 @@ async fn run(
                     }
                     Some(Command::Priority(id, priority, reply)) => {
                         let result = match entries.get_mut(&id) {
-                            Some(entry) if matches!(entry.snapshot.state, ServiceState::Queued | ServiceState::AwaitingSource) => {
+                            Some(entry) if matches!(entry.snapshot.state, ServiceState::Queued | ServiceState::AwaitingSource | ServiceState::Paused) => {
                                 match persist(&journal, move |j| j.reprioritize(id, priority)).await {
                                     Ok(()) => {
                                         entry.snapshot.priority = priority;
@@ -463,6 +535,42 @@ async fn run(
                             Some(_) => Err(ServiceError::InvalidState),
                             None => Err(ServiceError::NotFound),
                         };
+                        let _ = reply.send(result);
+                    }
+                    Some(Command::Pause(id, reply)) => {
+                        let result = match entries.get_mut(&id) {
+                            Some(entry) => match entry.snapshot.state {
+                                ServiceState::Queued | ServiceState::AwaitingSource => {
+                                    match persist(&journal, move |j| j.transition(id, DS::Pending, DS::Paused)).await {
+                                        Ok(()) => {
+                                            queue.retain(|queued| *queued != id);
+                                            entry.snapshot.state = ServiceState::Paused;
+                                            Ok(entry.snapshot)
+                                        }
+                                        Err(error) => Err(error),
+                                    }
+                                }
+                                ServiceState::Running => {
+                                    match persist(&journal, move |j| j.transition(id, DS::Running, DS::Pausing)).await {
+                                        Ok(()) => {
+                                            let reservation = active.values_mut().find(|a| a.task == id).expect("active entry");
+                                            reservation.intent = StopIntent::Pause;
+                                            reservation.cancellation.cancel();
+                                            entry.snapshot.state = ServiceState::Pausing;
+                                            Ok(entry.snapshot)
+                                        }
+                                        Err(error) => Err(error),
+                                    }
+                                }
+                                ServiceState::Pausing | ServiceState::Paused => Ok(entry.snapshot),
+                                _ => Err(ServiceError::InvalidState),
+                            },
+                            None => Err(ServiceError::NotFound),
+                        };
+                        let _ = reply.send(result);
+                    }
+                    Some(Command::Resume(job, reply)) => {
+                        let result = resume_job(&runtime, &mut entries, &mut queue, &journal, *job).await;
                         let _ = reply.send(result);
                     }
                     Some(Command::Cancel(id, reply)) => {
@@ -479,11 +587,21 @@ async fn run(
                                         Err(error) => Err(error),
                                     }
                                 }
+                                ServiceState::Paused => {
+                                    match persist(&journal, move |j| j.transition(id, DS::Paused, DS::Cancelled)).await {
+                                        Ok(()) => {
+                                            entry.job = None;
+                                            entry.snapshot.state = ServiceState::Cancelled;
+                                            Ok(entry.snapshot)
+                                        }
+                                        Err(error) => Err(error),
+                                    }
+                                }
                                 ServiceState::Running => {
                                     match persist(&journal, move |j| j.transition(id, DS::Running, DS::Cancelling)).await {
                                         Ok(()) => {
                                             let reservation = active.values_mut().find(|a| a.task == id).expect("active entry");
-                                            reservation.user_cancelled = true;
+                                            reservation.intent = StopIntent::Cancel;
                                             reservation.cancellation.cancel();
                                             entry.snapshot.state = ServiceState::Cancelling;
                                             Ok(entry.snapshot)
@@ -526,7 +644,9 @@ async fn run(
                     }
                     for reservation in active.values() {
                         reservation.cancellation.cancel();
-                        entries.get_mut(&reservation.task).expect("active entry").snapshot.state = ServiceState::Cancelling;
+                        if reservation.intent != StopIntent::Pause {
+                            entries.get_mut(&reservation.task).expect("active entry").snapshot.state = ServiceState::Cancelling;
+                        }
                     }
                 }
             }
@@ -542,22 +662,40 @@ async fn run(
                 let entry = entries.get_mut(&reservation.task).expect("active entry");
                 let id = reservation.task;
                 let mut state = state;
-                if journal.is_some() {
-                    let old = if reservation.user_cancelled { DS::Cancelling } else { DS::Running };
-                    if !matches!(state, ServiceState::Completed(_)) {
-                        if let Some(destination) = entry.destination.clone() {
-                            if !matches!(destination_exists(destination).await, Ok(false)) {
-                                state = ServiceState::NeedsReview;
-                            }
+                // The worker has joined: only now can a pause be confirmed.
+                // A successfully verified completion always wins the race.
+                if (journal.is_some() || reservation.intent == StopIntent::Pause)
+                    && !matches!(state, ServiceState::Completed(_))
+                {
+                    if let Some(destination) = entry.destination.clone() {
+                        if !matches!(destination_exists(destination).await, Ok(false)) {
+                            state = ServiceState::NeedsReview;
                         }
                     }
-                    if closing && !reservation.user_cancelled && state == ServiceState::Cancelled {
+                }
+                if reservation.intent == StopIntent::Pause && state == ServiceState::Cancelled {
+                    state = ServiceState::Paused;
+                }
+                if journal.is_some() {
+                    let old = match reservation.intent {
+                        StopIntent::None => DS::Running,
+                        StopIntent::Cancel => DS::Cancelling,
+                        StopIntent::Pause => DS::Pausing,
+                    };
+                    if closing && reservation.intent == StopIntent::None && state == ServiceState::Cancelled {
                         state = ServiceState::AwaitingSource;
                     }
-                    let next = terminal_status(state).unwrap_or(DS::Pending);
+                    let next = if state == ServiceState::Paused {
+                        DS::Paused
+                    } else {
+                        terminal_status(state).unwrap_or(DS::Pending)
+                    };
                     if persist(&journal, move |j| j.transition(id, old, next)).await.is_err() {
                         state = ServiceState::NeedsReview;
                     }
+                }
+                if state != ServiceState::Paused {
+                    entry.job = None;
                 }
                 entry.snapshot.state = state;
             }

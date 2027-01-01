@@ -114,3 +114,5 @@ ADR-022 V0.5 candidate: bounded coalesced latest per-task progress slot, additiv
 Progress candidate 679aa7b: Windows/Linux Clippy and tests passed, including real progress and protocol tests (CI 53113545538); only rustfmt failed. Exact Windows formatting applied. macOS pending.
 
 ADR-023 storage candidate: transactional v1->v2 migration with validated bounded rows, Pausing/Paused and conservative crash recovery. Runtime wiring next; no public pause API yet.
+
+ADR-023 runtime candidate: pause intent before cancel signal, confirmed pause after worker join, matching authorized resume, paused cancellation and restart/rebind tests. V1 wire explicitly refuses pause-state projection until V2 negotiation.

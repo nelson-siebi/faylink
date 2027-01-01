@@ -56,3 +56,5 @@ ADR-022: live progress polling candidate; next durable pause/resume, control cap
 ADR-023 is a design only for durable pause/resume, schema migration and race semantics; no UI button yet.
 
 ADR-023 storage migration candidate; next wire pause/resume into service actor before control/UI.
+
+ADR-023 actor candidate; next versioned control API and desktop capability negotiation, plus race and sequential tests.
