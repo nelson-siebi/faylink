@@ -1,4 +1,4 @@
-"""Optional native Tk desktop shell. All download behavior lives in Rust."""
+"""Optional native Tk desktop shell. Rust HTTP queue with an optional separate protocol lane."""
 import argparse
 import json
 import os
@@ -12,6 +12,7 @@ from pathlib import Path
 from tkinter import ttk, messagebox, filedialog, simpledialog
 from local_catalog import add_download, catalog, revoke_download, session_tasks, validate_session_url, take_browser_proposal
 from native_notices import NativeNotices, child_environment
+from extra_transfers import ExtraTransfers
 
 MAX_REPLY = 1024 * 1024 + 1
 STATES = {
@@ -68,6 +69,7 @@ class Desktop:
         self.fresh = False
         self.rows = {}
         self.native_notices = NativeNotices()
+        self.extra = ExtraTransfers(args.engine)
         self.notify_enabled = tk.BooleanVar(value=False)
         self.auto_browser_review = tk.BooleanVar(value=False)
         self.review_scheduled = False
@@ -134,6 +136,8 @@ class Desktop:
             button = ttk.Button(actions_bar, text=label, command=lambda action=op: self.action(action))
             button.pack(side="left", padx=(8, 0))
             self.buttons[op] = button
+        self.extra_button = ttk.Button(actions_bar, text="HLS / FTP", command=self.extra_download)
+        self.extra_button.pack(side="left", padx=(8, 0))
         self.priority = ttk.Combobox(actions_bar, values=("Basse", "Normale", "Haute"), width=9, state="readonly")
         self.priority.current(1)
         self.priority.pack(side="right")
@@ -173,6 +177,12 @@ class Desktop:
         self.durable.pack(anchor="w")
         self.status = ttk.Label(body, text="Prêt", style="Muted.TLabel")
         self.status.pack(fill="x")
+        extra_bar = ttk.Frame(body)
+        extra_bar.pack(fill="x", pady=(5, 0))
+        self.extra_status = ttk.Label(extra_bar, text="HLS / FTP : prêt", style="Muted.TLabel")
+        self.extra_status.pack(side="left")
+        self.extra_cancel = ttk.Button(extra_bar, text="Annuler HLS / FTP", command=self.cancel_extra)
+        self.extra_cancel.pack(side="right")
         ttk.Checkbutton(body, text="Notifications système (optionnelles)", variable=self.notify_enabled).pack(anchor="w", pady=(6, 0))
         review = ttk.Checkbutton(body, text="Ouvrir automatiquement les propositions du navigateur",
                                  variable=self.auto_browser_review)
@@ -212,6 +222,12 @@ class Desktop:
             self.process.stdout.close()
 
     def receive(self):
+        result = self.extra.poll()
+        if result:
+            state, count = result
+            labels = {"completed": f"Terminé · {human_bytes(count)}", "failed": "Échec · vérifier le lien et la destination", "cancelled": "Annulé"}
+            self.extra_status.configure(text="HLS / FTP : " + labels[state])
+            self.controls()
         try:
             view = self.results.get_nowait()
         except queue.Empty:
@@ -226,6 +242,12 @@ class Desktop:
                 self.render(view)
             self.controls()
         if self.closing:
+            if self.extra.active:
+                self.root.after(80, self.receive)
+                return
+            if not getattr(self, "shutdown_timer", False):
+                self.shutdown_timer = True
+                self.root.after(37000, self.force_close)
             if self.process.poll() is not None:
                 self.root.destroy()
                 return
@@ -327,6 +349,8 @@ class Desktop:
         key = self.catalog_keys[self.catalog.current()] if self.catalog.current() >= 0 else None
         self.revoke.configure(state="normal" if enabled and key and key not in self.rows else "disabled")
         self.new.configure(state="normal" if enabled else "disabled")
+        self.extra_button.configure(state="normal" if not self.extra.active and not self.closing else "disabled")
+        self.extra_cancel.configure(state="normal" if self.extra.active and not self.extra.cancel_event.is_set() else "disabled")
         self.browser.configure(state="normal" if enabled and self.browser_enabled else "disabled")
         for op, button in self.buttons.items():
             button.configure(state="normal" if enabled and actions.get(op) else "disabled")
@@ -385,6 +409,35 @@ class Desktop:
         finally:
             self.dialog_open = False
             self.controls()
+
+    def extra_download(self):
+        if self.extra.active or self.closing or getattr(self, "dialog_open", False):
+            return
+        self.dialog_open = True
+        try:
+            url = simpledialog.askstring("HLS / FTP", "Lien HLS VOD direct (.m3u8), FTP ou FTPS autorisé :", parent=self.root)
+            if not url:
+                return
+            kind = "ftp" if url.startswith(("ftp://", "ftps://")) else "hls"
+            plain = url.startswith("ftp://")
+            if plain and not messagebox.askyesno("FTP non chiffré", "FTP ne garantit ni confidentialité ni intégrité. Continuer ?", parent=self.root):
+                return
+            destination = filedialog.asksaveasfilename(parent=self.root, title="Nouveau fichier",
+                                                       defaultextension=".ts" if kind == "hls" else "")
+            if not destination:
+                return
+            self.extra.start(kind, url, destination, allow_plaintext=plain)
+            self.extra_status.configure(text="HLS / FTP : transfert en cours (file indépendante)")
+        except (OSError, ValueError):
+            messagebox.showerror("Faylink", "Lien ou destination non pris en charge.", parent=self.root)
+        finally:
+            self.dialog_open = False
+            self.controls()
+
+    def cancel_extra(self):
+        self.extra.cancel()
+        self.extra_status.configure(text="HLS / FTP : annulation demandée…")
+        self.controls()
 
     def revoke_link(self):
         index = self.catalog.current()
@@ -456,7 +509,8 @@ class Desktop:
         self.closing = True
         self.controls()
         self.status.configure(text="Arrêt du moteur…")
-        self.root.after(37000, self.force_close)
+        if self.extra.active:
+            self.cancel_extra()
 
     def force_close(self):
         if self.process.poll() is None:

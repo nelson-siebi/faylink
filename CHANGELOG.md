@@ -132,3 +132,6 @@
 
 ### FTP candidate
 - Optional anonymous FTP and explicit FTPS CLI with plaintext opt-in, byte limit and atomic no-clobber publication. Mock fixtures only; integration pending.
+
+### Optional protocol desktop lane
+- HLS and FTP/FTPS UI with bounded single task, status, cooperative cancellation, and safe shutdown; independent of the durable HTTP queue.

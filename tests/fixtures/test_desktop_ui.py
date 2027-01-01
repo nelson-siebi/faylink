@@ -87,6 +87,14 @@ class DesktopUITest(unittest.TestCase):
                         until(lambda: any(row["state"] == "Completed" for row in app.rows.values()))
                     self.assertEqual(proposed.read_bytes(), bytes(range(256)) * 32)
                     self.assertFalse((app.inbox / "pending").exists())
+                    from http_server import HLS_A, HLS_B
+                    video = folder / "video.ts"
+                    with patch("desktop.simpledialog.askstring", return_value=base + "/hls/index.m3u8"), \
+                         patch("desktop.filedialog.asksaveasfilename", return_value=str(video)):
+                        app.extra_download()
+                    until(lambda: not app.extra.active)
+                    self.assertEqual(video.read_bytes(), HLS_A + HLS_B)
+                    self.assertIn("Terminé", app.extra_status.cget("text"))
                     app.close()
                     until(lambda: app.process.poll() is not None, seconds=40)
                     self.assertEqual(app.process.returncode, 0)

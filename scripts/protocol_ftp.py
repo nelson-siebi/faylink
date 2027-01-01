@@ -28,7 +28,11 @@ def parse_source(url):
     return parsed.scheme, parsed.hostname, port, path
 
 
-def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaintext=False):
+def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaintext=False, cancel=None):
+    def check_cancel():
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError("cancelled")
+    check_cancel()
     scheme, host, port, source = parse_source(url)
     if scheme == "ftp" and not allow_plaintext:
         raise ValueError("plaintext requires explicit opt-in")
@@ -43,6 +47,7 @@ def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaint
               if scheme == "ftps" else ftplib.FTP(timeout=min(timeout, 15)))
     try:
         client.connect(host, port)
+        check_cancel()
         client.login("anonymous", "anonymous@invalid")
         if scheme == "ftps":
             client.prot_p()  # Require encrypted data; no fallback.
@@ -54,6 +59,7 @@ def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaint
             with staged.open("xb") as stream:
                 def receive(block):
                     nonlocal count
+                    check_cancel()
                     if time.monotonic() > deadline:
                         raise TimeoutError("transfer deadline")
                     if count + len(block) > max_bytes:
@@ -65,6 +71,7 @@ def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaint
                     raise TimeoutError("transfer deadline")
                 stream.flush()
                 os.fsync(stream.fileno())
+            check_cancel()
             os.link(staged, output)
             return count
     finally:

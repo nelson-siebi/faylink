@@ -10,6 +10,12 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from local_catalog import validate_url, validate_file_name
+from native_notices import child_environment
+
+
+def check_cancel(cancel):
+    if cancel is not None and cancel.is_set():
+        raise InterruptedError("cancelled")
 
 MAX_PLAYLIST = 1024 * 1024
 MAX_SEGMENTS = 1024
@@ -77,7 +83,8 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def load_playlist(url, max_segments=MAX_SEGMENTS):
+def load_playlist(url, max_segments=MAX_SEGMENTS, *, cancel=None):
+    check_cancel(cancel)
     validate_url(url)
     opener = build_opener(ProxyHandler({}), NoRedirect())
     with opener.open(Request(url, headers={"Accept-Encoding": "identity"}), timeout=15) as response:
@@ -86,6 +93,7 @@ def load_playlist(url, max_segments=MAX_SEGMENTS):
         deadline = time.monotonic() + 30
         chunks = bytearray()
         while len(chunks) <= MAX_PLAYLIST:
+            check_cancel(cancel)
             if time.monotonic() > deadline:
                 raise TimeoutError("playlist deadline")
             chunk = response.read1(min(65536, MAX_PLAYLIST + 1 - len(chunks)))
@@ -95,7 +103,7 @@ def load_playlist(url, max_segments=MAX_SEGMENTS):
         return parse_playlist(chunks, url, max_segments)
 
 
-def assemble_ts(parts, target, max_output=MAX_OUTPUT):
+def assemble_ts(parts, target, max_output=MAX_OUTPUT, *, cancel=None):
     total = 0
     with target.open("xb") as out:
         for part in parts:
@@ -104,6 +112,7 @@ def assemble_ts(parts, target, max_output=MAX_OUTPUT):
                 raise ValueError("invalid or oversized MPEG-TS")
             with part.open("rb") as stream:
                 while True:
+                    check_cancel(cancel)
                     data = stream.read(PACKET * 1024)
                     if not data:
                         break
@@ -118,14 +127,14 @@ def assemble_ts(parts, target, max_output=MAX_OUTPUT):
     return total
 
 
-def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4, timeout=1800):
+def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4, timeout=1800, cancel=None):
     engine, output = Path(engine).resolve(strict=True), Path(output).absolute()
     validate_file_name(output.name, windows=os.name == "nt")
     if output.suffix.lower() != ".ts" or output.exists() or output.is_symlink() or not output.parent.is_dir():
         raise ValueError("choose a new .ts destination")
     if not 1 <= max_tasks <= 16 or not 1 <= timeout <= 86400:
         raise ValueError("invalid transfer limits")
-    segments = load_playlist(url, max_segments)
+    segments = load_playlist(url, max_segments, cancel=cancel)
     with tempfile.TemporaryDirectory(prefix=".faylink-hls-", dir=output.parent) as work:
         root = Path(work)
         parts = [root / f"{i:06d}.ts" for i in range(len(segments))]
@@ -137,11 +146,28 @@ def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4,
             rows.append("\t".join(fields))
         manifest = root / "segments.tsv"
         manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
-        subprocess.run([str(engine), "--max-tasks", str(max_tasks), "--batch", str(manifest)],
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       check=True, timeout=timeout)
+        check_cancel(cancel)
+        command = [str(engine), "--max-tasks", str(max_tasks), "--batch", str(manifest)]
+        deadline = time.monotonic() + timeout
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, env=child_environment(),
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+            try:
+                while process.poll() is None:
+                    check_cancel(cancel)
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("batch deadline")
+                    time.sleep(0.1)
+                if process.returncode:
+                    raise subprocess.CalledProcessError(process.returncode, command[:1])
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+
         combined = root / "assembled.ts"
-        count = assemble_ts(parts, combined)
+        count = assemble_ts(parts, combined, cancel=cancel)
+        check_cancel(cancel)
         # Same-volume hard link publishes only complete bytes, never replaces.
         os.link(combined, output)
         return count

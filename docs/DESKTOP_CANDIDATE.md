@@ -55,3 +55,5 @@ The desktop "Oublier le lien" action revokes an unused authorization only after 
 
 ## Temporary HTTPS links (candidate)
 The manually entered query-bearing URL is carried only over inherited private pipes, not the manifest or command line. A trusted catalog marker binds its destination and task ID. No arbitrary source override of normal entries; default resolvers reject the session operation. Same exact URL is required to resume; the existing binding and validator hashes are retained, not the URL itself. No cookie/header collection, HTTP secrets, URL rotation, or bypass of authentication. No memory zeroization guarantee; OS swap/crash dumps and server-controlled validators remain outside this claim. The browser continues to reject query-bearing proposals. Hosted Rust and process fixtures pending.
+
+ADR-042 adds a separate HLS / FTP panel to the desktop (including the standalone bundle). One additional transfer at a time, no shared bandwidth limit, no durable history/resume. Cancel is cooperative and may wait for network calls; once publication occurs the task is completed.

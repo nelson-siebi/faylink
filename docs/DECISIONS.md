@@ -115,3 +115,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-040: narrow authorized clear HLS VOD CLI, bounded parsing, existing engine batches and ordered no-clobber assembly.
 
 - ADR-041: independent anonymous FTP/explicit FTPS candidate CLI, plaintext opt-in, verified TLS, bounded no-clobber publication; core integration requires real protocol tests.
+
+- ADR-042: isolated optional desktop protocol lane, one task, cooperative cancellation, wait on shutdown; separate from durable HTTP scheduler until native adapter integration.
