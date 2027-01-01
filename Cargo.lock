@@ -214,6 +214,7 @@ dependencies = [
  "faylink-engine",
  "faylink-protocol-http",
  "faylink-storage",
+ "getrandom 0.4.4",
  "serde",
  "serde_json",
  "sha2",

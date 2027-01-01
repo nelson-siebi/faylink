@@ -49,3 +49,6 @@ DIR, using inherited private stdin/stdout pipes (not a terminal). First send
 frames with that capability encoded in hex. No token in argv or environment.
 The child accepts only manifest-authorized task IDs. EOF requests orderly
 shutdown; the supervising parent owns timeouts and process lifetime.
+
+## Rust client
+Use `faylink_runtime::client::ProcessClient::spawn(executable, manifest, queue_state, max_tasks)` from a dedicated blocking worker. Methods: list, submit, status, cancel, reprioritize, forget, shutdown. Typed remote codes and states; protocol errors invalidate the session. No per-call deadline yet.

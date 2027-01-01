@@ -36,3 +36,5 @@ ADR-015 candidate: Unix-only PrivateUnixControl socket adapter and integration t
 ADR-013–015 combined 043bcf2 passed Linux and Windows compile, lint and tests (CI 53069401908), apart from rustfmt. Follow-up applies exact CI formatting. Verify corrected head and macOS results.
 
 ADR-016 candidate: --control-stdio is portable inherited-pipe child process, capability bootstrap and authorized TSV resolver. See CONTROL_API_V1.md. Parent sends 32 random bytes, then framing; EOF orderly shutdown. Windows named pipe and independent daemon remain open; next typed SDK supervising child.
+
+ADR-017 candidate: typed synchronous Rust ProcessClient, OS-random capability, response validation, structured remote errors and child cleanup. See docs/adr/017-typed-process-sdk.md. Prioritize async supervision/deadlines, independent owner-only IPC and release packaging next.

@@ -1236,3 +1236,36 @@ fn executable_inherited_control_downloads_and_closes_on_eof() {
     assert!(child.wait().unwrap().success());
     assert_eq!(fs::read(job.destination).unwrap(), expected());
 }
+
+#[test]
+fn typed_process_client_recovers_completed_task() {
+    use faylink_runtime::client::{ClientError, ClientState, ProcessClient, RemoteCode};
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let job = f.job(root.path(), "/file", 1);
+    let manifest = root.path().join("authorized.tsv");
+    let queue = root.path().join("queue");
+    fs::write(&manifest, format!("1\t{}/file\t{}\t{}\n", f.base, job.destination.display(), job.workspace.display())).unwrap();
+    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_faylink"));
+    let task = job.spec.id;
+    let mut client = ProcessClient::spawn(exe, &manifest, Some(&queue), 1).unwrap();
+    assert!(client.list().unwrap().is_empty());
+    assert!(matches!(client.status(task), Err(ClientError::Remote(RemoteCode::NotFound))));
+    client.submit(task).unwrap();
+    let start = std::time::Instant::now();
+    loop {
+        let snapshot = client.status(task).unwrap().remove(0);
+        assert_eq!(snapshot.task, task);
+        if snapshot.state == ClientState::Completed {
+            assert_eq!(snapshot.bytes, Some(expected().len() as u64));
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(client.shutdown().unwrap().success());
+    assert_eq!(fs::read(&job.destination).unwrap(), expected());
+    let mut client = ProcessClient::spawn(exe, &manifest, Some(&queue), 1).unwrap();
+    assert_eq!(client.status(task).unwrap()[0].state, ClientState::CompletedPreviously);
+    assert!(client.shutdown().unwrap().success());
+}

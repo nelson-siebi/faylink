@@ -60,3 +60,6 @@
 
 ## Unreleased — portable control process
 - Executable --control-stdio mode for private parent-child IPC, trusted manifest and optional persistent queue.
+
+## Unreleased — Rust process SDK
+- Typed local client, capability generation, response validation, safe child cleanup and persistent recovery integration test.
