@@ -10,7 +10,7 @@ import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, filedialog, simpledialog
-from local_catalog import add_download, catalog
+from local_catalog import add_download, catalog, revoke_download
 from native_notices import NativeNotices, child_environment
 
 MAX_REPLY = 1024 * 1024 + 1
@@ -113,10 +113,13 @@ class Desktop:
         self.catalog = ttk.Combobox(bar, state="readonly", width=20,
             values=[f"{self.names[key]}  ·  {key.lstrip('0')}" for key in self.catalog_keys])
         self.catalog.pack(side="left", padx=(0, 8))
+        self.catalog.bind("<<ComboboxSelected>>", lambda _event: self.controls())
         if self.catalog_keys:
             self.catalog.current(0)
         self.add = ttk.Button(bar, text="Ajouter", style="Accent.TButton", command=self.submit)
         self.add.pack(side="left")
+        self.revoke = ttk.Button(bar, text="Oublier le lien", command=self.revoke_link)
+        self.revoke.pack(side="left", padx=(8, 0))
         self.new = ttk.Button(bar, text="Nouveau lien", style="Accent.TButton", command=self.new_download)
         self.new.pack(side="left", padx=(8, 0))
         self.browser = ttk.Button(bar, text="Lien navigateur", command=self.browser_download)
@@ -309,6 +312,8 @@ class Desktop:
         actions = self.rows.get(self.selected, {}).get("actions", {})
         enabled = self.fresh and not self.busy and not self.closing
         self.add.configure(state="normal" if enabled and self.catalog_keys else "disabled")
+        key = self.catalog_keys[self.catalog.current()] if self.catalog.current() >= 0 else None
+        self.revoke.configure(state="normal" if enabled and key and key not in self.rows else "disabled")
         self.new.configure(state="normal" if enabled else "disabled")
         self.browser.configure(state="normal" if enabled and self.browser_enabled else "disabled")
         for op, button in self.buttons.items():
@@ -357,6 +362,34 @@ class Desktop:
             self.send({"op": "submit", "task": task})
         except (OSError, ValueError):
             messagebox.showerror("Faylink", "Lien ou destination invalide, ou catalogue inaccessible.", parent=self.root)
+        finally:
+            self.dialog_open = False
+            self.controls()
+
+    def revoke_link(self):
+        index = self.catalog.current()
+        if index < 0 or not self.fresh or self.busy or self.closing:
+            return
+        task = self.catalog_keys[index]
+        if task in self.rows:
+            return
+        self.dialog_open = True
+        try:
+            if not messagebox.askyesno("Oublier le lien", "Retirer cette autorisation locale ? Les fichiers ne seront pas supprimés.", parent=self.root):
+                return
+            if not self.fresh or self.busy or self.closing or task in self.rows:
+                return
+            if revoke_download(self.manifest, task):
+                self.names = catalog(self.manifest)
+                self.catalog_keys = list(self.names)
+                self.catalog.configure(values=[f"{self.names[key]}  ·  {key.lstrip('0')}" for key in self.catalog_keys])
+                if self.catalog_keys:
+                    self.catalog.current(0)
+                else:
+                    self.catalog.set("")
+                self.status.configure(text="Lien retiré. Aucun fichier supprimé.")
+        except (OSError, ValueError):
+            messagebox.showerror("Faylink", "Impossible de retirer cette autorisation.", parent=self.root)
         finally:
             self.dialog_open = False
             self.controls()

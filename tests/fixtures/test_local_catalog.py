@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from local_catalog import add_download, catalog, validate_url, validate_file_name
+from local_catalog import add_download, catalog, validate_url, validate_file_name, revoke_download
 
 
 class CatalogTest(unittest.TestCase):
@@ -40,3 +40,18 @@ class CatalogTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 validate_file_name(name, windows=True)
         validate_file_name("archive.zip", windows=True)
+
+    def test_revoke_preserves_other_authorization_and_files(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            path = root / "tasks.tsv"
+            path.write_bytes(b"")
+            a = add_download(path, "https://example.org/a", root / "a", root / "work")
+            b = add_download(path, "https://example.org/b", root / "b", root / "work")
+            (root / "a").write_bytes(b"do not delete")
+            self.assertTrue(revoke_download(path, a))
+            self.assertFalse(revoke_download(path, a))
+            self.assertEqual(catalog(path), {b: "b"})
+            self.assertEqual((root / "a").read_bytes(), b"do not delete")
+            self.assertTrue(revoke_download(path, b))
+            self.assertEqual(path.read_bytes(), b"")

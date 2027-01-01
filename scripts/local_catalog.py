@@ -16,8 +16,11 @@ def read_catalog(path):
         data = stream.read(MAX_CATALOG + 1)
     if len(data) > MAX_CATALOG:
         raise ValueError("catalog too large")
+    contents = data.decode("utf-8")
+    if any(sign in contents for sign in ("\v", "\f", "\x85", "\u2028", "\u2029", "\x1c", "\x1d", "\x1e")):
+        raise ValueError("invalid catalog line separators")
     result = {}
-    for fields in csv.reader(data.decode("utf-8").splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
+    for fields in csv.reader(contents.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
         if not fields or not any(fields):
             continue
         if not 4 <= len(fields) <= 6 or not 1 <= len(fields[0]) <= 32:
@@ -90,15 +93,47 @@ def add_download(path, url, destination, workspace_root, priority="normal"):
     updated = original + (b"\n" if original and not original.endswith(b"\n") else b"") + line
     if len(updated) > MAX_CATALOG:
         raise ValueError("catalog full")
+    write_catalog(path, updated)
+    return task
+
+
+def write_catalog(path, data):
     # No network access and no external writer. Publish only complete records.
     fd, temporary = tempfile.mkstemp(prefix=".catalog-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as stream:
-            stream.write(updated)
+            stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
-    return task
+
+
+def revoke_download(path, task):
+    """Remove only the authorization record; never delete user/partial files.
+
+    The caller must establish that the task is absent from a fresh engine
+    snapshot, including terminal rows, before invoking this single-writer port.
+    """
+    path = Path(path)
+    original, names = read_catalog(path)
+    if task not in names:
+        return False
+    kept = []
+    removed = 0
+    for line in original.splitlines(keepends=True):
+        raw_id = line.split(b"\t", 1)[0]
+        try:
+            key = f"{int(raw_id, 16):032x}"
+        except ValueError:
+            key = None
+        if key == task:
+            removed += 1
+        else:
+            kept.append(line)
+    if removed != 1:
+        raise ValueError("ambiguous authorization record")
+    write_catalog(path, b"".join(kept))
+    return True

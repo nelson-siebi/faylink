@@ -50,3 +50,5 @@ Omit --manifest and --queue-state for a fresh desktop profile under ~/.faylink; 
 Native system notices are opt-in per session, aggregated and anonymized; Linux uses notify-send if available, Windows uses a bounded PowerShell shell balloon. OS settings can suppress delivery; in-app task state is always authoritative. Interactive verification is still required.
 
 See INSTALL_CANDIDATE.md for per-user shortcut installation and BROWSER_CANDIDATE.md for explicit extension registration.
+
+The desktop "Oublier le lien" action revokes an unused authorization only after a fresh engine snapshot shows no corresponding task. To remove a completed task, first use Retirer, then revoke the link. Downloaded and partial files are not deleted.

@@ -104,3 +104,5 @@ Validation checkpoint: 0690964 run 53155172487 passed all checks on Windows/Linu
 ADR-035 candidate: standalone per-OS desktop, setup and browser registration binaries with bundled Python/Tk, default relative engine paths, per-file checksum verification, extracted actual-binary startup smoke after packaging. Local synthetic archive and tamper tests pass; PyInstaller build and hosted runtime tests pending. No signing, macOS, or system-level install.
 
 ADR-036 candidate: shared browser implementation with Firefox MV3 manifest and exact per-user native host extension ID registration; packaged both variants; local registration/hash/manifest consistency fixtures pass. Real Firefox acceptance and signing pending.
+
+ADR-037 candidate: explicit revocation of unused local authorization from desktop only when absent from fresh engine rows; terminal task must first be forgotten. Atomic rewrite, no output or partial file deletion. Local unit test passes; real GUI forget/revoke CI fixture extended.
