@@ -30,10 +30,10 @@ use faylink_storage::StorageError;
 pub use persistent::QueueOutcome;
 pub use policy::RetryPolicy;
 use policy::{wait_retry, AdaptiveController};
-use progress::Reporter;
+use progress::{ProgressSlot, Reporter};
 pub use progress::{ProgressBus, ProgressEvent, ProgressPhase};
 pub use scheduler::BatchScheduler;
-pub use service::{ServiceError, ServiceHandle, ServiceSnapshot, ServiceState};
+pub use service::{ServiceError, ServiceHandle, ServiceProgress, ServiceSnapshot, ServiceState};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -100,6 +100,7 @@ pub struct Runtime {
     checkpoint_bytes: usize,
     bandwidth: Option<Arc<Bandwidth>>,
     progress: Option<ProgressBus>,
+    progress_slot: Option<ProgressSlot>,
     cooldown: Arc<Cooldown>,
 }
 
@@ -113,6 +114,7 @@ impl Runtime {
             checkpoint_bytes: 256 * 1024,
             bandwidth: None,
             progress: None,
+            progress_slot: None,
             cooldown: Arc::new(Cooldown::default()),
         }
     }
@@ -157,7 +159,11 @@ impl Runtime {
         job: &DownloadJob,
         cancel: &Cancellation,
     ) -> Result<DownloadReport, RuntimeError> {
-        let reporter = Reporter::new(self.progress.as_ref(), job.spec.id);
+        let reporter = Reporter::new(
+            self.progress.as_ref(),
+            job.spec.id,
+            self.progress_slot.as_ref(),
+        );
         reporter.attempt(1);
         let result = self.download_inner(job, cancel, &reporter).await;
         match &result {

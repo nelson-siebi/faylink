@@ -75,3 +75,6 @@
 
 ## Unreleased — V0.5 desktop seed
 - UI-independent queue model with authoritative reconciliation, filtering and safe stale-state behavior.
+
+## Unreleased — live desktop progress
+- Bounded latest per-task observation, additive control progress command, typed client and queue model updates.

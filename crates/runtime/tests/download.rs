@@ -1305,7 +1305,7 @@ fn typed_process_client_recovers_completed_task() {
 #[tokio::test]
 async fn async_client_completes_and_shuts_down() {
     use faylink_runtime::async_client::{AsyncProcessClient, ProcessDeadlines};
-    use faylink_runtime::client::{ClientError, ClientState, RemoteCode};
+    use faylink_runtime::client::{ClientError, ClientPhase, ClientState, RemoteCode};
     let fixture = Fixture::start();
     let root = tempdir().unwrap();
     let job = fixture.job(root.path(), "/file", 1);
@@ -1336,9 +1336,12 @@ async fn async_client_completes_and_shuts_down() {
     client.submit(job.spec.id).await.unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let state = client.status(job.spec.id).await.unwrap().remove(0);
+            let state = client.progress(job.spec.id).await.unwrap().remove(0);
             if state.state == ClientState::Completed {
                 assert_eq!(state.bytes, Some(expected().len() as u64));
+                let progress = state.progress.unwrap();
+                assert_eq!(progress.phase, ClientPhase::Completed);
+                assert_eq!(progress.durable_bytes, state.bytes);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1348,4 +1351,44 @@ async fn async_client_completes_and_shuts_down() {
     .unwrap();
     assert!(client.shutdown().await.unwrap().success());
     assert_eq!(fs::read(job.destination).unwrap(), expected());
+}
+
+#[tokio::test]
+async fn service_progress_reports_real_checkpoint_bytes_before_completion() {
+    use faylink_runtime::{ProgressPhase, ServiceHandle, ServiceState};
+    let fixture = Fixture::start();
+    let root = tempdir().unwrap();
+    let job = fixture.job(root.path(), "/file", 1);
+    let task = job.spec.id;
+    let runtime = runtime(1).with_bandwidth_limit(Some(4096)).unwrap();
+    let (service, worker) = ServiceHandle::start(runtime, 4).unwrap();
+    service.submit(job).await.unwrap();
+    let mut saw_partial = false;
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let view = service.progress(task).await.unwrap();
+            if let Some(progress) = view.progress {
+                assert_eq!(progress.task, task);
+                if progress.phase == ProgressPhase::Transferring
+                    && progress.bytes > 0
+                    && progress.bytes < expected().len() as u64
+                {
+                    assert_eq!(progress.durable_bytes, Some(progress.bytes));
+                    saw_partial = true;
+                }
+            }
+            if matches!(view.snapshot.state, ServiceState::Completed(_)) {
+                let progress = view.progress.unwrap();
+                assert_eq!(progress.phase, ProgressPhase::Completed);
+                assert_eq!(progress.bytes, expected().len() as u64);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(saw_partial);
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
 }

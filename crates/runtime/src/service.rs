@@ -1,9 +1,10 @@
 //! In-process bounded command service. No network listener or IPC.
 use crate::{
     blocking,
+    progress::ProgressSlot,
     reservations::Reservations,
     service_journal::{binding, persist, Journal},
-    DownloadJob, DownloadReport, Runtime, RuntimeError,
+    DownloadJob, DownloadReport, ProgressEvent, Runtime, RuntimeError,
 };
 use faylink_contracts::Cancellation;
 use faylink_domain::{DownloadError, Priority, TaskId};
@@ -52,6 +53,12 @@ pub struct ServiceSnapshot {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceProgress {
+    pub snapshot: ServiceSnapshot,
+    pub progress: Option<ProgressEvent>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServiceError {
     Closed,
     Capacity,
@@ -70,6 +77,7 @@ type Reply = oneshot::Sender<Response>;
 enum Command {
     Submit(Box<DownloadJob>, Reply),
     Status(TaskId, Reply),
+    Progress(TaskId, oneshot::Sender<Result<ServiceProgress, ServiceError>>),
     List(oneshot::Sender<Vec<ServiceSnapshot>>),
     Priority(TaskId, Priority, Reply),
     Cancel(TaskId, Reply),
@@ -174,6 +182,16 @@ impl ServiceHandle {
         self.request(|reply| Command::Status(task, reply)).await
     }
 
+    /// One authoritative task snapshot with best-effort attempt progress.
+    pub async fn progress(&self, task: TaskId) -> Result<ServiceProgress, ServiceError> {
+        let (reply, result) = oneshot::channel();
+        self.commands
+            .send(Command::Progress(task, reply))
+            .await
+            .map_err(|_| ServiceError::Closed)?;
+        result.await.map_err(|_| ServiceError::Closed)?
+    }
+
     pub async fn reprioritize(&self, task: TaskId, priority: Priority) -> Response {
         self.request(|reply| Command::Priority(task, priority, reply))
             .await
@@ -204,6 +222,7 @@ struct Entry {
     fingerprint: Option<[u8; 32]>,
     origin: String,
     snapshot: ServiceSnapshot,
+    progress: ProgressSlot,
 }
 
 impl Entry {
@@ -220,6 +239,7 @@ impl Entry {
             destination: None,
             fingerprint: Some(record.fingerprint),
             origin: String::new(),
+            progress: ProgressSlot::default(),
             snapshot: ServiceSnapshot {
                 task: record.task,
                 priority: record.priority,
@@ -303,6 +323,7 @@ async fn submit_job(
             origin,
             job: Some(job),
             snapshot,
+            progress: ProgressSlot::default(),
         },
     );
     queue.push_back(id);
@@ -383,6 +404,7 @@ async fn run(
             let cancellation = Cancellation::default();
             let token = cancellation.clone();
             let mut runtime = runtime.clone();
+            runtime.progress_slot = Some(entry.progress.clone());
             runtime.config = reservations
                 .reserve(&entry.origin)
                 .expect("available reservation");
@@ -411,6 +433,13 @@ async fn run(
                     }
                     Some(Command::Status(id, reply)) => {
                         let _ = reply.send(entries.get(&id).map(|e| e.snapshot).ok_or(ServiceError::NotFound));
+                    }
+                    Some(Command::Progress(id, reply)) => {
+                        let value = entries.get(&id).map(|entry| ServiceProgress {
+                            snapshot: entry.snapshot,
+                            progress: entry.progress.latest(),
+                        }).ok_or(ServiceError::NotFound);
+                        let _ = reply.send(value);
                     }
                     Some(Command::List(reply)) => {
                         let mut snapshots: Vec<_> = entries.values().map(|entry| entry.snapshot).collect();

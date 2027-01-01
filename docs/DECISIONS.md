@@ -73,3 +73,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-020: optional managed Windows pipe host with protected owner DACL and explicit network deny.
 
 - ADR-021: UI-independent bounded desktop queue model, stale state gates all mutations.
+
+- ADR-022: bounded attempt-local progress slots and additive single-task progress polling.

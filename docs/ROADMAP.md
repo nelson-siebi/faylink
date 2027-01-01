@@ -50,3 +50,5 @@ ADR-019: candidate packaging automation; verify artifact presence on all OS, the
 ADR-020: optional Windows foreground named-pipe host candidate; validate actual Windows ACL enforcement and reconnection, then service installation and native adapter if justified.
 
 ADR-021 V0.5 foundation (separate branch): typed queue view-model; next live progress snapshot API, durable pause/resume, accessible UI and real end-to-end testing.
+
+ADR-022: live progress polling candidate; next durable pause/resume, control capability discovery and desktop presentation.

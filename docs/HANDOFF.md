@@ -52,3 +52,5 @@ ADR-020: scripts/windows-host.ps1 uses .NET ACL, one session at a time, retained
 Validation checkpoint: d49bd48 CI 53071081126 Linux/Windows Clippy and tests passed, including async child tests; only rustfmt failed. Exact Windows rustfmt hunks applied. Await current branch run for all OS and the optional Windows host. Do not merge until the exact head passes. V0.5 desktop must build on live progress, pause/resume and change notification contracts rather than inventing unsupported buttons.
 
 ADR-021 V0.5 seed: crates/desktop-model; consumes actual SDK snapshots, no invented controls. Validate V0.4 separately and rebase/merge without losing its future fixes.
+
+ADR-022: service progress polling and typed SDK; no progress values in legacy list/status (strict SDK compatibility), desktop model accepts matching fresh responses. Validate exact hosted CI; pause/resume next.

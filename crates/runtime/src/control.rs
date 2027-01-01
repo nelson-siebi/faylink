@@ -1,6 +1,9 @@
 //! Transport-independent authenticated local control protocol, version 1.
 //! No listening socket; caller supplies a trusted resolver and local transport.
-use crate::{DownloadJob, ServiceError, ServiceHandle, ServiceSnapshot, ServiceState};
+use crate::{
+    DownloadJob, ProgressEvent, ProgressPhase, ServiceError, ServiceHandle, ServiceSnapshot,
+    ServiceState, TransferMode,
+};
 use faylink_contracts::PortFuture;
 use faylink_domain::{Priority, TaskId};
 use serde::{Deserialize, Serialize};
@@ -35,6 +38,9 @@ enum Operation {
         task: String,
     },
     Status {
+        task: String,
+    },
+    Progress {
         task: String,
     },
     Cancel {
@@ -78,11 +84,48 @@ impl From<Priority> for WirePriority {
 }
 
 #[derive(Serialize)]
+struct ProgressView {
+    attempt: u32,
+    phase: &'static str,
+    mode: Option<&'static str>,
+    bytes: String,
+    total: Option<String>,
+    durable_bytes: Option<String>,
+}
+
+impl From<ProgressEvent> for ProgressView {
+    fn from(value: ProgressEvent) -> Self {
+        Self {
+            attempt: value.attempt,
+            phase: match value.phase {
+                ProgressPhase::Probing => "probing",
+                ProgressPhase::Transferring => "transferring",
+                ProgressPhase::Verifying => "verifying",
+                ProgressPhase::RetryWaiting => "retry_waiting",
+                ProgressPhase::OriginWaiting => "origin_waiting",
+                ProgressPhase::Completed => "completed",
+                ProgressPhase::Failed => "failed",
+                ProgressPhase::Cancelled => "cancelled",
+            },
+            mode: value.mode.map(|mode| match mode {
+                TransferMode::Ranged => "ranged",
+                TransferMode::Sequential => "sequential",
+            }),
+            bytes: value.bytes.to_string(),
+            total: value.total.map(|bytes| bytes.to_string()),
+            durable_bytes: value.durable_bytes.map(|bytes| bytes.to_string()),
+        }
+    }
+}
+
+#[derive(Serialize)]
 struct TaskView {
     task: String,
     priority: WirePriority,
     state: &'static str,
     bytes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<ProgressView>,
 }
 
 impl From<ServiceSnapshot> for TaskView {
@@ -103,6 +146,7 @@ impl From<ServiceSnapshot> for TaskView {
             priority: snapshot.priority.into(),
             state,
             bytes,
+            progress: None,
         }
     }
 }
@@ -271,17 +315,21 @@ impl LocalControl {
             );
         }
         let body = match self.dispatch(request.command).await {
-            Ok(tasks) => Body::Ok {
-                tasks: tasks.into_iter().map(TaskView::from).collect(),
-            },
+            Ok(tasks) => Body::Ok { tasks },
             Err(code) => Body::Error { code },
         };
         encode(id, body)
     }
 
-    async fn dispatch(&self, command: Operation) -> Result<Vec<ServiceSnapshot>, Code> {
+    async fn dispatch(&self, command: Operation) -> Result<Vec<TaskView>, Code> {
         let snapshot = match command {
-            Operation::List => return self.service.list().await.map_err(Code::from),
+            Operation::List => return Ok(self.service.list().await?.into_iter().map(TaskView::from).collect()),
+            Operation::Progress { task } => {
+                let value = self.service.progress(task_id(&task)?).await?;
+                let mut view = TaskView::from(value.snapshot);
+                view.progress = value.progress.map(ProgressView::from);
+                return Ok(vec![view]);
+            }
             Operation::Submit { task } => {
                 let id = task_id(&task)?;
                 let resolver = self.resolver.as_ref().ok_or(Code::ResolverUnavailable)?;
@@ -303,6 +351,6 @@ impl LocalControl {
             }
             Operation::Forget { task } => self.service.forget(task_id(&task)?).await?,
         };
-        Ok(vec![snapshot])
+        Ok(vec![snapshot.into()])
     }
 }

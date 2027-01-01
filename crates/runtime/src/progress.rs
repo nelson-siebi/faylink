@@ -53,45 +53,78 @@ impl ProgressBus {
     }
 }
 
+/// Latest coalesced observation for one task, bounded by the service registry.
+#[derive(Clone, Default)]
+pub(crate) struct ProgressSlot(Arc<Mutex<Option<ProgressEvent>>>);
+
+impl ProgressSlot {
+    pub(crate) fn latest(&self) -> Option<ProgressEvent> {
+        self.0.lock().ok().and_then(|event| *event)
+    }
+
+    fn set(&self, event: ProgressEvent) {
+        if let Ok(mut latest) = self.0.lock() {
+            *latest = Some(event);
+        }
+    }
+}
+
 struct State {
     event: ProgressEvent,
     emitted: Instant,
 }
 
+struct Observer {
+    bus: Option<ProgressBus>,
+    slot: Option<ProgressSlot>,
+    state: Mutex<State>,
+}
+
 #[derive(Clone)]
-pub(crate) struct Reporter(Option<Arc<(ProgressBus, Mutex<State>)>>);
+pub(crate) struct Reporter(Option<Arc<Observer>>);
 
 impl Reporter {
-    pub(crate) fn new(bus: Option<&ProgressBus>, task: TaskId) -> Self {
-        Self(bus.map(|bus| {
-            Arc::new((
-                bus.clone(),
-                Mutex::new(State {
-                    event: ProgressEvent {
-                        task,
-                        attempt: 1,
-                        phase: ProgressPhase::Probing,
-                        mode: None,
-                        bytes: 0,
-                        total: None,
-                        durable_bytes: None,
-                    },
-                    emitted: Instant::now(),
-                }),
-            ))
-        }))
+    pub(crate) fn new(
+        bus: Option<&ProgressBus>,
+        task: TaskId,
+        slot: Option<&ProgressSlot>,
+    ) -> Self {
+        if bus.is_none() && slot.is_none() {
+            return Self(None);
+        }
+        Self(Some(Arc::new(Observer {
+            bus: bus.cloned(),
+            slot: slot.cloned(),
+            state: Mutex::new(State {
+                event: ProgressEvent {
+                    task,
+                    attempt: 1,
+                    phase: ProgressPhase::Probing,
+                    mode: None,
+                    bytes: 0,
+                    total: None,
+                    durable_bytes: None,
+                },
+                emitted: Instant::now(),
+            }),
+        })))
     }
 
     fn update(&self, force: bool, update: impl FnOnce(&mut ProgressEvent)) {
         let Some(inner) = &self.0 else {
             return;
         };
-        let Ok(mut state) = inner.1.lock() else {
+        let Ok(mut state) = inner.state.lock() else {
             return;
         };
         update(&mut state.event);
         if force || state.emitted.elapsed() >= Duration::from_millis(100) {
-            let _ = inner.0.sender.send(state.event);
+            if let Some(slot) = &inner.slot {
+                slot.set(state.event);
+            }
+            if let Some(bus) = &inner.bus {
+                let _ = bus.sender.send(state.event);
+            }
             state.emitted = Instant::now();
         }
     }
@@ -150,7 +183,7 @@ mod tests {
         assert!(ProgressBus::new(4097).is_none());
         let bus = ProgressBus::new(1).unwrap();
         let mut receiver = bus.subscribe();
-        let reporter = Reporter::new(Some(&bus), TaskId::new(1).unwrap());
+        let reporter = Reporter::new(Some(&bus), TaskId::new(1).unwrap(), None);
         reporter.attempt(1);
         reporter.phase(ProgressPhase::Failed);
         assert!(matches!(

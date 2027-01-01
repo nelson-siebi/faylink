@@ -66,3 +66,11 @@ user. Read the 32-byte capability from the pipe, then use v1 framing. Disconnect
 and reconnect without stopping the engine during the configured host idle
 window. Never distribute the pipe name publicly or elevate the host. This
 candidate requires Windows integration and separate ACL security validation.
+
+## Progress polling (V0.5 candidate)
+Request `{"op":"progress","task":"<32-hex-task-id>"}`. Response contains a
+normal snapshot and optional `progress` (attempt, phase, mode, bytes, total,
+durable_bytes); byte counts are decimal strings, and unknown fields are null
+where applicable. Legacy list/status omit this field. Progress is attempt-local
+and best-effort, not a durable completion claim. Unknown or recovered progress
+is omitted. Typed clients expose progress(task).

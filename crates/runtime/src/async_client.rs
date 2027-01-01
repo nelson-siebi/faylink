@@ -178,6 +178,10 @@ impl AsyncProcessClient {
         self.task("status", task).await
     }
 
+    pub async fn progress(&mut self, task: TaskId) -> ClientReply {
+        self.task("progress", task).await
+    }
+
     pub async fn cancel(&mut self, task: TaskId) -> ClientReply {
         self.task("cancel", task).await
     }

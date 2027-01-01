@@ -108,3 +108,5 @@ ADR-020 candidate: optional Windows user host with explicit owner ACL and Networ
 Validation checkpoint: ADR-018 candidate d49bd48 (run 53071081126) passed Clippy, workspace tests on Linux and Windows, and Linux stress; only formatting failed. Real async transfer, hung startup and cancelled request passed on Windows. The exact rustfmt output has been applied. macOS, packaged archives and Windows user-host integration are still pending. Local 10 Python tests pass; Windows host test is skipped on this Linux environment.
 
 ADR-021 V0.5 seed branch: desktop-model crate with bounded authoritative reconciliation, filters, selection and stale action gating. No graphical frontend, live progress or pause/resume yet.
+
+ADR-022 V0.5 candidate: bounded coalesced latest per-task progress slot, additive authenticated progress operation and typed SDK, desktop row update; CI pending.

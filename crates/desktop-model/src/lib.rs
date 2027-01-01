@@ -90,6 +90,19 @@ impl QueueModel {
         Ok(())
     }
 
+    /// Apply a single progress response only after a fresh full list.
+    /// Callers must serialize polling with mutations through the SDK.
+    pub fn update_progress(&mut self, task: TaskId, snapshot: ClientSnapshot) -> bool {
+        if !self.fresh || task != snapshot.task {
+            return false;
+        }
+        let Some(row) = self.rows.get_mut(&task.get()) else {
+            return false;
+        };
+        *row = snapshot;
+        true
+    }
+
     /// Keep a stale list for display if the SDK loses contact.
     pub fn disconnected(&mut self) {
         self.fresh = false;
@@ -147,6 +160,7 @@ mod tests {
             state,
             priority,
             bytes: (state == ClientState::Completed).then_some(123),
+            progress: None,
         }
     }
 
@@ -215,4 +229,30 @@ mod tests {
         model.disconnected();
         assert_eq!(model.actions(id(3)), Actions::default());
     }
+    #[test]
+    fn progress_updates_require_fresh_matching_task() {
+        use faylink_runtime::client::{ClientPhase, ClientProgress};
+        let mut model = QueueModel::default();
+        model
+            .reconcile(vec![row(1, ClientState::Running, Priority::Normal)])
+            .unwrap();
+        let mut update = row(1, ClientState::Running, Priority::Normal);
+        update.progress = Some(ClientProgress {
+            attempt: 2,
+            phase: ClientPhase::Transferring,
+            mode: None,
+            bytes: 42,
+            total: None,
+            durable_bytes: None,
+        });
+        assert!(!model.update_progress(id(2), update.clone()));
+        assert!(model.update_progress(id(1), update.clone()));
+        assert_eq!(
+            model.rows(QueueFilter::Active)[0].progress.unwrap().bytes,
+            42
+        );
+        model.disconnected();
+        assert!(!model.update_progress(id(1), update));
+    }
+
 }

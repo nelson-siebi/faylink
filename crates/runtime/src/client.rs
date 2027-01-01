@@ -65,12 +65,82 @@ pub enum ClientState {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientPhase {
+    Probing,
+    Transferring,
+    Verifying,
+    RetryWaiting,
+    OriginWaiting,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientTransferMode {
+    Ranged,
+    Sequential,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClientProgress {
+    pub attempt: u32,
+    pub phase: ClientPhase,
+    pub mode: Option<ClientTransferMode>,
+    pub bytes: u64,
+    pub total: Option<u64>,
+    pub durable_bytes: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireProgress {
+    attempt: u32,
+    phase: ClientPhase,
+    mode: Option<ClientTransferMode>,
+    bytes: String,
+    total: Option<String>,
+    durable_bytes: Option<String>,
+}
+
+fn parse_count(value: &str) -> Result<u64, ClientError> {
+    if value.is_empty() || !value.bytes().all(|c| c.is_ascii_digit()) {
+        return Err(ClientError::Protocol);
+    }
+    value.parse().map_err(|_| ClientError::Protocol)
+}
+
+impl TryFrom<WireProgress> for ClientProgress {
+    type Error = ClientError;
+
+    fn try_from(value: WireProgress) -> Result<Self, Self::Error> {
+        let bytes = parse_count(&value.bytes)?;
+        let total = value.total.as_deref().map(parse_count).transpose()?;
+        let durable_bytes = value.durable_bytes.as_deref().map(parse_count).transpose()?;
+        if value.attempt == 0 || durable_bytes.is_some_and(|durable| durable > bytes) {
+            return Err(ClientError::Protocol);
+        }
+        Ok(Self {
+            attempt: value.attempt,
+            phase: value.phase,
+            mode: value.mode,
+            bytes,
+            total,
+            durable_bytes,
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ClientSnapshot {
     pub task: TaskId,
     pub priority: Priority,
     pub state: ClientState,
     pub bytes: Option<u64>,
+    pub progress: Option<ClientProgress>,
 }
 
 #[derive(Deserialize)]
@@ -88,6 +158,7 @@ struct WireSnapshot {
     priority: WirePriority,
     state: ClientState,
     bytes: Option<String>,
+    progress: Option<WireProgress>,
 }
 
 impl TryFrom<WireSnapshot> for ClientSnapshot {
@@ -115,6 +186,7 @@ impl TryFrom<WireSnapshot> for ClientSnapshot {
             },
             state: value.state,
             bytes,
+            progress: value.progress.map(ClientProgress::try_from).transpose()?,
         })
     }
 }
@@ -264,6 +336,10 @@ impl ProcessClient {
 
     pub fn status(&mut self, task: TaskId) -> Result<Vec<ClientSnapshot>, ClientError> {
         self.task("status", task)
+    }
+
+    pub fn progress(&mut self, task: TaskId) -> Result<Vec<ClientSnapshot>, ClientError> {
+        self.task("progress", task)
     }
 
     pub fn cancel(&mut self, task: TaskId) -> Result<Vec<ClientSnapshot>, ClientError> {
