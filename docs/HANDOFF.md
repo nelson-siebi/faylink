@@ -44,3 +44,5 @@ SDK startup now verifies a successful list response before returning the client;
 Validation checkpoint: run 53069120027 is green on Linux/Windows/macOS; 53070279167 green on Linux/Windows, macOS pending. Run 53070443658 Windows child-process test passed, only fmt failed. Run 53070522648 SDK Linux Clippy/tests passed; other jobs pending. Apply any remaining exact fmt hunks from completed job logs, then verify exact head and promote only if fully green. Main remains the previously validated release.
 
 ADR-018 candidate: AsyncProcessClient maintains child handle outside one blocking I/O thread; closes and kills on timeout or cancellation. Tests exercise real transfer, hung handshake and cancelled request. See ADR-018.
+
+ADR-019 candidate archives: script scripts/package.py, Python unit tests, CI archives after successful per-platform checks. Verify three artifacts and checksums; no signing or installation.

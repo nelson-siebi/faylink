@@ -44,3 +44,5 @@ ADR-016 candidate: portable executable via private inherited pipes. Next typed R
 ADR-017: typed Rust SDK candidate with real subprocess recovery test. Next: async supervision, owner-only Windows named-pipe transport and independently managed daemon, then platform packaging.
 
 ADR-018: bounded asynchronous process supervisor. Next: release artifacts and independent private OS transport; do not automatically replay mutations after timeout.
+
+ADR-019: candidate packaging automation; verify artifact presence on all OS, then consider signed installer/distribution and cross-architecture coverage.

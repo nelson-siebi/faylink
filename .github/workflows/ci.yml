@@ -36,3 +36,17 @@ jobs:
         if: "runner.os == 'Linux' && !cancelled()"
         timeout-minutes: 12
         run: python benchmarks/stress.py --faylink target/release/faylink --size-mib 2048
+      - name: Build native candidate (Windows/macOS)
+        if: "runner.os != 'Linux' && success()"
+        run: cargo +stable build --release --locked -p faylink-runtime --bin faylink
+      - name: Package native candidate and SHA-256
+        if: "success()"
+        run: python scripts/package.py
+      - name: Upload candidate archive
+        if: "success()"
+        uses: actions/upload-artifact@v4
+        with:
+          name: faylink-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

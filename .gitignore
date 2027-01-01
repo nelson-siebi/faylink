@@ -28,3 +28,6 @@ __pycache__/
 *.py[cod]
 .env
 .env.*
+
+# Local candidate packages
+/dist/

@@ -66,3 +66,6 @@
 
 ## Unreleased — asynchronous process client
 - Bounded worker, startup/operation/shutdown deadlines, cancellation invalidation and typed shared protocol.
+
+## Unreleased — candidate packages
+- CI creates platform-native archives with build metadata and SHA-256 after checks pass.

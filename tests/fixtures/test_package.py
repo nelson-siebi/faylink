@@ -1,0 +1,55 @@
+import hashlib
+import importlib.util
+import json
+import tarfile
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+script = Path(__file__).resolve().parents[2] / "scripts" / "package.py"
+spec = importlib.util.spec_from_file_location("faylink_package", script)
+packager = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(packager)
+
+
+class PackageTests(unittest.TestCase):
+    def test_native_archives_and_integrity(self):
+        for system in ("windows", "linux", "darwin"):
+            with self.subTest(system=system), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                binary = root / "binary"
+                payload = b"test executable" * 100
+                binary.write_bytes(payload)
+                archive, checksum = packager.package(
+                    binary, root / "out", "a" * 40, system=system, machine="x86_64"
+                )
+                self.assertEqual(
+                    checksum.read_text().split()[0],
+                    hashlib.sha256(archive.read_bytes()).hexdigest(),
+                )
+                executable = "faylink.exe" if system == "windows" else "faylink"
+                if system == "windows":
+                    with zipfile.ZipFile(archive) as zip_file:
+                        meta = json.loads(zip_file.read("BUILD.json"))
+                        self.assertEqual(zip_file.read(executable), payload)
+                else:
+                    with tarfile.open(archive) as tar:
+                        meta = json.loads(tar.extractfile("BUILD.json").read())
+                        self.assertEqual(tar.extractfile(executable).read(), payload)
+                        self.assertTrue(tar.getmember(executable).mode & 0o111)
+                self.assertEqual(meta["sha256"], hashlib.sha256(payload).hexdigest())
+                self.assertEqual(meta["commit"], "a" * 40)
+                self.assertTrue(meta["candidate"])
+
+    def test_reject_invalid_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / "binary"
+            binary.write_bytes(b"fixture")
+            with self.assertRaises(ValueError):
+                packager.package(binary, root / "dist", "../invalid")
+
+
+if __name__ == "__main__":
+    unittest.main()
