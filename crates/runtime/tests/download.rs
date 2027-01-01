@@ -1072,3 +1072,37 @@ async fn control_protocol_authenticates_and_rejects_untrusted_inputs() {
     service.shutdown().await.unwrap();
     worker.await.unwrap();
 }
+
+#[tokio::test]
+async fn private_framed_control_roundtrip_and_oversize_rejection() {
+    use faylink_runtime::{
+        control::{LocalControl, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES},
+        framing::{serve_private_stream, FramePolicy},
+        ServiceHandle,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (service, worker) = ServiceHandle::start(runtime(1), 4).unwrap();
+    let control = Arc::new(LocalControl::new(service.clone(), None, [9; 32], 2).unwrap());
+    let (mut client, mut server) = tokio::io::duplex(4096);
+    let server_control = Arc::clone(&control);
+    let server_task = tokio::spawn(async move {
+        serve_private_stream(&server_control, &mut server, FramePolicy::default()).await
+    });
+    let frame = serde_json::to_vec(&serde_json::json!({
+        "version":1,"request_id":1,"token":"09".repeat(32),"command":{"op":"list"}
+    })).unwrap();
+    client.write_all(&(frame.len() as u32).to_be_bytes()).await.unwrap();
+    client.write_all(&frame).await.unwrap();
+    let size = client.read_u32().await.unwrap() as usize;
+    assert!((1..=MAX_RESPONSE_BYTES).contains(&size));
+    let mut response = vec![0; size];
+    client.read_exact(&mut response).await.unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&response).unwrap();
+    assert_eq!(value["status"], "ok");
+    assert_eq!(value["tasks"], serde_json::json!([]));
+    client.write_all(&((MAX_REQUEST_BYTES + 1) as u32).to_be_bytes()).await.unwrap();
+    let error = server_task.await.unwrap().unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+}

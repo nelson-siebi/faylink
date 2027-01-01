@@ -26,3 +26,12 @@ returned. Do not equate completed_previously with a file existence check.
 A transport and executable daemon are not yet provided. Use a user-private
 local transport; never bind this protocol to a public network endpoint.
 See ADR-013 for the trust boundary and outstanding production requirements.
+
+## Stream framing
+
+Use framing::serve_private_stream with an authorized duplex stream. Each
+JSON message is prefixed by a 4-byte big-endian length (not a line delimiter).
+The receiver validates length before allocating; zero and oversized frames
+terminate the session. Deadlines are configurable. Re-query status if a
+mutation times out; timeout is not a rollback. Peer authorization and OS
+socket/pipe ownership remain the transport caller's responsibility.

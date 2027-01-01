@@ -86,3 +86,5 @@ ADR-012 service integration candidate: optional persistent parallel actor with b
 - Dynamic parallel and persistent actor commit 28ef042: CI 53060010237 passed Clippy, Rust tests, Python tests on all three OS and Linux release/stress; only rustfmt failed. Follow-up applies exact CI formatting; validate the corrected head.
 
 ADR-013 candidate implements authenticated versioned JSON control handler with bounded frames/concurrent calls and redacted task snapshots, plus negative authentication, malformed input, wrong version and resolver tests. No IPC listener or production secret store. Hosted CI pending.
+
+ADR-014 candidate: bounded length-prefixed stream driver with deadlines and in-memory duplex test. No public listener or OS socket/pipe composition. Hosted CI pending.

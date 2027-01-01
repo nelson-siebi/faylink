@@ -54,3 +54,6 @@ See [ADR-012](adr/012-dynamic-journal.md): durable bounded metadata with caller-
 
 ## Local control protocol
 See [ADR-013](adr/013-control-protocol.md): strict bounded JSON, injected capability and trusted job resolver.
+
+## Private stream framing
+See [ADR-014](adr/014-private-framing.md): bounded length-prefixed duplex driver independent of the OS transport.

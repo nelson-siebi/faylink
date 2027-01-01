@@ -28,3 +28,5 @@ ADR-012 integration: ServiceHandle::start_persistent requires existing trusted j
 Validation update: a8e6bf3 is on main (all OS green). Dynamic service commit 28ef042 passed compile, Clippy, Rust/Python tests and Linux stress; only formatting failed and follow-up applies exact rustfmt diff. Check corrected CI before promotion.
 
 ADR-013 candidate: transport-independent LocalControl v1, strict JSON and injected per-service random capability, authorized JobResolver. See CONTROL_API_V1.md. Next add user-private IPC framing/transport and composition executable; no public network binding. Validate exact head CI.
+
+ADR-014: private duplex framing driver with length and deadline limits, integration test. Next OS-protected socket/pipe adapter, token lifecycle and process-level tests; do not expose this protocol publicly.

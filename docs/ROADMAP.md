@@ -34,3 +34,5 @@ ADR-012 dynamic journal storage implemented as candidate; integrate with the par
 Dynamic persistence candidate wired into parallel service; next authenticated local API/IPC and authorized source resolver (automatic retrieval is not yet provided).
 
 ADR-013: local control protocol v1 candidate; remaining v0.4 work is user-private IPC transport, token lifecycle, daemon composition, CLI client and security integration tests.
+
+ADR-014 candidate: private-stream framing; next executable composition and OS-authorized transport, process integration and secret lifecycle.

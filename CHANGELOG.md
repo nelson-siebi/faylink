@@ -51,3 +51,6 @@
 
 ## Unreleased — local control protocol
 - Bounded authenticated JSON command handler, version checks, stable redacted responses, explicit authorized resolver and strict negative tests.
+
+## Unreleased — private stream framing
+- Length-prefixed bounded duplex JSON sessions with configurable deadlines and oversize rejection.
