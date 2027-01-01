@@ -163,7 +163,10 @@ struct ManifestResolver(HashMap<TaskId, DownloadJob>);
 impl JobResolver for ManifestResolver {
     fn resolve(&self, task: TaskId) -> PortFuture<'_, DownloadJob> {
         Box::pin(async move {
-            self.0.get(&task).cloned().ok_or(DownloadError::SourceUnavailable)
+            self.0
+                .get(&task)
+                .cloned()
+                .ok_or(DownloadError::SourceUnavailable)
         })
     }
 }
@@ -179,7 +182,9 @@ async fn control_stdio(runtime: Runtime, options: Options, path: &str) -> Result
         }
     }
     let resolver: Arc<dyn JobResolver> = Arc::new(ManifestResolver(catalog));
-    let limit = options.max_tasks.unwrap_or(4.min(options.config.global_workers()));
+    let limit = options
+        .max_tasks
+        .unwrap_or(4.min(options.config.global_workers()));
     let (service, worker) = if let Some(root) = options.queue_state {
         fs::create_dir_all(&root).map_err(|_| "Cannot create queue directory")?;
         ServiceHandle::start_persistent(runtime, 1024, limit, root)

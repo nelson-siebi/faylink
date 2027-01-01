@@ -38,3 +38,5 @@ ADR-013–015 combined 043bcf2 passed Linux and Windows compile, lint and tests 
 ADR-016 candidate: --control-stdio is portable inherited-pipe child process, capability bootstrap and authorized TSV resolver. See CONTROL_API_V1.md. Parent sends 32 random bytes, then framing; EOF orderly shutdown. Windows named pipe and independent daemon remain open; next typed SDK supervising child.
 
 ADR-017 candidate: typed synchronous Rust ProcessClient, OS-random capability, response validation, structured remote errors and child cleanup. See docs/adr/017-typed-process-sdk.md. Prioritize async supervision/deadlines, independent owner-only IPC and release packaging next.
+
+SDK startup now verifies a successful list response before returning the client; the integration test includes rejection of an unknown manifest task. Formatting and exact hosted CI still require confirmation.

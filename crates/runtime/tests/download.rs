@@ -1193,13 +1193,23 @@ fn executable_inherited_control_downloads_and_closes_on_eof() {
     let manifest = root.path().join("authorized.tsv");
     fs::write(
         &manifest,
-        format!("1\t{}/file\t{}\t{}\n", f.base, job.destination.display(), job.workspace.display()),
-    ).unwrap();
+        format!(
+            "1\t{}/file\t{}\t{}\n",
+            f.base,
+            job.destination.display(),
+            job.workspace.display()
+        ),
+    )
+    .unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_faylink"))
-        .arg("--max-tasks").arg("1")
-        .arg("--control-stdio").arg(&manifest)
-        .stdin(Stdio::piped()).stdout(Stdio::piped())
-        .spawn().unwrap();
+        .arg("--max-tasks")
+        .arg("1")
+        .arg("--control-stdio")
+        .arg(&manifest)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
     let mut input = child.stdin.take().unwrap();
     let mut output = child.stdout.take().unwrap();
     input.write_all(&[17; 32]).unwrap();
@@ -1207,7 +1217,8 @@ fn executable_inherited_control_downloads_and_closes_on_eof() {
     let mut exchange = |command: serde_json::Value| {
         let request = serde_json::to_vec(&serde_json::json!({
             "version":1,"request_id":1,"token":"11".repeat(32),"command":command
-        })).unwrap();
+        }))
+        .unwrap();
         input.write_all(&(request.len() as u32).to_be_bytes()).unwrap();
         input.write_all(&request).unwrap();
         input.flush().unwrap();
@@ -1245,12 +1256,28 @@ fn typed_process_client_recovers_completed_task() {
     let job = f.job(root.path(), "/file", 1);
     let manifest = root.path().join("authorized.tsv");
     let queue = root.path().join("queue");
-    fs::write(&manifest, format!("1\t{}/file\t{}\t{}\n", f.base, job.destination.display(), job.workspace.display())).unwrap();
+    fs::write(
+        &manifest,
+        format!(
+            "1\t{}/file\t{}\t{}\n",
+            f.base,
+            job.destination.display(),
+            job.workspace.display()
+        ),
+    )
+    .unwrap();
     let exe = std::path::Path::new(env!("CARGO_BIN_EXE_faylink"));
     let task = job.spec.id;
     let mut client = ProcessClient::spawn(exe, &manifest, Some(&queue), 1).unwrap();
     assert!(client.list().unwrap().is_empty());
-    assert!(matches!(client.status(task), Err(ClientError::Remote(RemoteCode::NotFound))));
+    assert!(matches!(
+        client.submit(TaskId::new(999).unwrap()),
+        Err(ClientError::Remote(RemoteCode::SourceRejected))
+    ));
+    assert!(matches!(
+        client.status(task),
+        Err(ClientError::Remote(RemoteCode::NotFound))
+    ));
     client.submit(task).unwrap();
     let start = std::time::Instant::now();
     loop {
@@ -1266,6 +1293,9 @@ fn typed_process_client_recovers_completed_task() {
     assert!(client.shutdown().unwrap().success());
     assert_eq!(fs::read(&job.destination).unwrap(), expected());
     let mut client = ProcessClient::spawn(exe, &manifest, Some(&queue), 1).unwrap();
-    assert_eq!(client.status(task).unwrap()[0].state, ClientState::CompletedPreviously);
+    assert_eq!(
+        client.status(task).unwrap()[0].state,
+        ClientState::CompletedPreviously
+    );
     assert!(client.shutdown().unwrap().success());
 }

@@ -97,7 +97,10 @@ impl TryFrom<WireSnapshot> for ClientSnapshot {
             return Err(ClientError::Protocol);
         }
         let task = u128::from_str_radix(&value.task, 16).map_err(|_| ClientError::Protocol)?;
-        let bytes = value.bytes.map(|s| s.parse::<u64>()).transpose()
+        let bytes = value
+            .bytes
+            .map(|s| s.parse::<u64>())
+            .transpose()
             .map_err(|_| ClientError::Protocol)?;
         if (value.state == ClientState::Completed) != bytes.is_some() {
             return Err(ClientError::Protocol);
@@ -143,7 +146,10 @@ impl ProcessClient {
         queue_state: Option<&Path>,
         max_tasks: usize,
     ) -> Result<Self, ClientError> {
-        if max_tasks == 0 {
+        if max_tasks == 0
+            || manifest.to_str().is_none()
+            || queue_state.is_some_and(|p| p.to_str().is_none())
+        {
             return Err(ClientError::Protocol);
         }
         let mut token = [0; 32];
@@ -156,17 +162,30 @@ impl ProcessClient {
         if let Some(path) = queue_state {
             command.arg("--queue-state").arg(path);
         }
-        let mut child = command.arg("--control-stdio").arg(manifest)
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        let mut child = command
+            .arg("--control-stdio")
+            .arg(manifest)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
         let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
             let _ = child.wait();
             return Err(ClientError::Protocol);
         };
-        let mut client = Self { child, input: Some(input), output, token, next_id: 1 };
+        let mut client = Self {
+            child,
+            input: Some(input),
+            output,
+            token,
+            next_id: 1,
+        };
         let input = client.input.as_mut().ok_or(ClientError::Closed)?;
         input.write_all(&token)?;
         input.flush()?;
+        // Verify that the child accepted its manifest and opened the queue.
+        client.list()?;
         Ok(client)
     }
 
@@ -176,23 +195,30 @@ impl ProcessClient {
         let token: String = self.token.iter().map(|b| format!("{b:02x}")).collect();
         let data = serde_json::to_vec(&json!({
             "version": CONTROL_VERSION, "request_id": id, "token": token, "command": command
-        })).map_err(|_| ClientError::Protocol)?;
+        }))
+        .map_err(|_| ClientError::Protocol)?;
         let input = self.input.as_mut().ok_or(ClientError::Closed)?;
         let result = (|| {
             write_bounded(input, &data, MAX_REQUEST_BYTES)?;
-            let frame = read_bounded(&mut self.output, MAX_RESPONSE_BYTES)?
-                .ok_or(ClientError::Closed)?;
-            let response: Response = serde_json::from_slice(&frame).map_err(|_| ClientError::Protocol)?;
+            let frame =
+                read_bounded(&mut self.output, MAX_RESPONSE_BYTES)?.ok_or(ClientError::Closed)?;
+            let response: Response =
+                serde_json::from_slice(&frame).map_err(|_| ClientError::Protocol)?;
             if response.version != CONTROL_VERSION || response.request_id != Some(id) {
                 return Err(ClientError::Protocol);
             }
             match (response.status.as_str(), response.tasks, response.code) {
-                ("ok", Some(tasks), None) => tasks.into_iter().map(ClientSnapshot::try_from).collect(),
+                ("ok", Some(tasks), None) => {
+                    tasks.into_iter().map(ClientSnapshot::try_from).collect()
+                }
                 ("error", None, Some(code)) => Err(ClientError::Remote(code)),
                 _ => Err(ClientError::Protocol),
             }
         })();
-        if result.as_ref().is_err_and(|e| !matches!(e, ClientError::Remote(_))) {
+        if result
+            .as_ref()
+            .is_err_and(|e| !matches!(e, ClientError::Remote(_)))
+        {
             // A corrupted or truncated session cannot safely be reused.
             self.input.take();
             let _ = self.child.kill();
@@ -224,13 +250,19 @@ impl ProcessClient {
         self.task("forget", task)
     }
 
-    pub fn reprioritize(&mut self, task: TaskId, priority: Priority) -> Result<Vec<ClientSnapshot>, ClientError> {
+    pub fn reprioritize(
+        &mut self,
+        task: TaskId,
+        priority: Priority,
+    ) -> Result<Vec<ClientSnapshot>, ClientError> {
         let priority = match priority {
             Priority::Low => "low",
             Priority::Normal => "normal",
             Priority::High => "high",
         };
-        self.request(json!({"op": "reprioritize", "task": format!("{:032x}", task.get()), "priority": priority}))
+        self.request(
+            json!({"op": "reprioritize", "task": format!("{:032x}", task.get()), "priority": priority}),
+        )
     }
 
     /// Close stdin and wait for orderly service shutdown.
