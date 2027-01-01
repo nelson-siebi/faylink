@@ -1446,7 +1446,10 @@ async fn durable_pause_reopens_and_resumes_matching_ranged_job() {
     let (service, worker) = ServiceHandle::start_persistent(runtime(1), 4, 1, journal)
         .await
         .unwrap();
-    assert_eq!(service.status(task).await.unwrap().state, ServiceState::Paused);
+    assert_eq!(
+        service.status(task).await.unwrap().state,
+        ServiceState::Paused
+    );
     assert_eq!(service.status(task).await.unwrap().priority, Priority::High);
     assert!(matches!(
         service.submit(job.clone()).await,
@@ -1484,14 +1487,29 @@ async fn queued_pause_and_cancel_are_distinct() {
     let root = tempdir().unwrap();
     let slow = runtime(1).with_bandwidth_limit(Some(1024)).unwrap();
     let (service, worker) = ServiceHandle::start(slow, 4).unwrap();
-    service.submit(fixture.job(root.path(), "/file", 1)).await.unwrap();
+    service
+        .submit(fixture.job(root.path(), "/file", 1))
+        .await
+        .unwrap();
     let job = fixture.job(root.path(), "/file", 2);
     let task = job.spec.id;
     service.submit(job.clone()).await.unwrap();
-    assert_eq!(service.pause(task).await.unwrap().state, ServiceState::Paused);
-    assert_eq!(service.pause(task).await.unwrap().state, ServiceState::Paused);
-    assert_eq!(service.cancel(task).await.unwrap().state, ServiceState::Cancelled);
-    assert!(matches!(service.resume(job).await, Err(ServiceError::InvalidState)));
+    assert_eq!(
+        service.pause(task).await.unwrap().state,
+        ServiceState::Paused
+    );
+    assert_eq!(
+        service.pause(task).await.unwrap().state,
+        ServiceState::Paused
+    );
+    assert_eq!(
+        service.cancel(task).await.unwrap().state,
+        ServiceState::Cancelled
+    );
+    assert!(matches!(
+        service.resume(job).await,
+        Err(ServiceError::InvalidState)
+    ));
     service.shutdown().await.unwrap();
     worker.await.unwrap();
 }

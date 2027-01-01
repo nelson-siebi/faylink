@@ -66,3 +66,7 @@ ADR-023 storage implemented as candidate: DynamicJournal adds Pausing/Paused, pr
 ADR-023 actor candidate: in-process pause/resume with persisted intent, conservative publication check and retained binding. Tests cover durable ranged resume after restart and queued pause/cancel. Next V2 control negotiation and sequential restart tests.
 
 ADR-024 candidate: v2 list handshake with explicit v1 fallback, pause/resume commands and desktop capability gating. Verify exact CI; v1 cannot represent paused states.
+
+ADR-025 candidate: crates/desktop-model/src/metrics.rs with deterministic sample tests; rate/ETA hidden for stale/paused/unknown data. CI pending.
+
+V0.4 752525f is now on main, all three CI jobs green. V0.5 f8c26b3 green; migration/actor tests passed apart from formatting. Latest V2/metrics candidate pending.

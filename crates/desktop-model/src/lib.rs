@@ -2,7 +2,10 @@
 //! A stale list is visible, but mutations are disabled until reconciliation.
 use faylink_domain::{Priority, TaskId};
 use faylink_runtime::client::{ClientSnapshot, ClientState};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Instant};
+
+pub mod metrics;
+use metrics::{RatePolicy, TransferMeter, TransferMetrics};
 
 pub const MAX_ROWS: usize = 1024;
 
@@ -54,6 +57,8 @@ pub struct QueueModel {
     selected: Option<TaskId>,
     fresh: bool,
     pause_supported: bool,
+    rate_policy: RatePolicy,
+    meters: BTreeMap<u128, TransferMeter>,
 }
 
 fn group(state: ClientState) -> QueueFilter {
@@ -77,13 +82,19 @@ impl QueueModel {
     /// Replace the entire authoritative list atomically. Duplicate IDs or
     /// excess rows mark the previous list stale without partially replacing it.
     pub fn reconcile(&mut self, snapshots: Vec<ClientSnapshot>) -> Result<(), RefreshError> {
+        let was_fresh = self.fresh;
         self.fresh = false;
+        if !was_fresh {
+            self.meters.clear();
+        }
         if snapshots.len() > MAX_ROWS {
+            self.meters.clear();
             return Err(RefreshError::Capacity);
         }
         let mut next = BTreeMap::new();
         for row in snapshots {
             if next.insert(row.task.get(), row).is_some() {
+                self.meters.clear();
                 return Err(RefreshError::Duplicate);
             }
         }
@@ -93,6 +104,9 @@ impl QueueModel {
         {
             self.selected = None;
         }
+        self.meters.retain(|key, _| {
+            next.get(key).is_some_and(|row| row.state == ClientState::Running)
+        });
         self.rows = next;
         self.fresh = true;
         Ok(())
@@ -101,19 +115,46 @@ impl QueueModel {
     /// Apply a single progress response only after a fresh full list.
     /// Callers must serialize polling with mutations through the SDK.
     pub fn update_progress(&mut self, task: TaskId, snapshot: ClientSnapshot) -> bool {
+        self.update_progress_at(task, snapshot, Instant::now())
+    }
+
+    pub fn update_progress_at(
+        &mut self,
+        task: TaskId,
+        snapshot: ClientSnapshot,
+        observed_at: Instant,
+    ) -> bool {
         if !self.fresh || task != snapshot.task {
             return false;
         }
         let Some(row) = self.rows.get_mut(&task.get()) else {
             return false;
         };
+        let policy = self.rate_policy;
+        self.meters
+            .entry(task.get())
+            .or_insert_with(|| TransferMeter::new(policy))
+            .observe(snapshot.state, snapshot.progress, observed_at);
         *row = snapshot;
         true
+    }
+
+    pub fn set_rate_policy(&mut self, policy: RatePolicy) {
+        self.rate_policy = policy;
+        self.meters.clear();
+    }
+
+    pub fn transfer_metrics(&self, task: TaskId, now: Instant) -> Option<TransferMetrics> {
+        if !self.fresh || self.rows.get(&task.get())?.state != ClientState::Running {
+            return None;
+        }
+        self.meters.get(&task.get())?.metrics(now)
     }
 
     /// Keep a stale list for display if the SDK loses contact.
     pub fn disconnected(&mut self) {
         self.fresh = false;
+        self.meters.clear();
     }
 
     /// Set from the SDK's negotiated protocol, never from a UI preference.

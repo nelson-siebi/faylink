@@ -382,7 +382,10 @@ async fn resume_job(
         .map_err(|_| ServiceError::InvalidSource)?;
     let entry = entries.get_mut(&id).expect("paused entry");
     if !matches!(destination_exists(job.destination.clone()).await, Ok(false)) {
-        persist(journal, move |j| j.transition(id, DS::Paused, DS::NeedsReview)).await?;
+        persist(journal, move |j| {
+            j.transition(id, DS::Paused, DS::NeedsReview)
+        })
+        .await?;
         entry.snapshot.state = ServiceState::NeedsReview;
         entry.job = None;
         return Ok(entry.snapshot);

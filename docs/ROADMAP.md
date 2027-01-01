@@ -60,3 +60,5 @@ ADR-023 storage migration candidate; next wire pause/resume into service actor b
 ADR-023 actor candidate; next versioned control API and desktop capability negotiation, plus race and sequential tests.
 
 ADR-024: v2 control and client capability negotiation; next verify full matrix, sequential restart and completion race tests, then desktop speed/ETA.
+
+ADR-025: real observed-rate/ETA model; next graphical presentation and notifications after CI.

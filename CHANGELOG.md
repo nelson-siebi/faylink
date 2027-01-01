@@ -87,3 +87,6 @@
 
 ## Unreleased — control protocol v2
 - Negotiated pause/resume and capability-gated desktop actions; trusted source binding only.
+
+## Unreleased — observed transfer metrics
+- Bounded configurable rate sampling and remaining payload ETA, reset on pause/retry/disconnection.

@@ -118,3 +118,7 @@ ADR-023 storage candidate: transactional v1->v2 migration with validated bounded
 ADR-023 runtime candidate: pause intent before cancel signal, confirmed pause after worker join, matching authorized resume, paused cancellation and restart/rebind tests. V1 wire explicitly refuses pause-state projection until V2 negotiation.
 
 ADR-024 candidate: protocol v2 negotiation, authenticated pause/resume via trusted manifest, legacy refusal for new states, typed sync/async clients and capability-gated desktop actions. Hosted CI pending.
+
+ADR-025: desktop observed-rate and payload-ETA module, configurable bounded sampling and stale/retry resets. CI pending.
+
+Validation: V0.4 commit 752525f passed all three OS in CI 53113146386 and was fast-forwarded to main. Progress commit f8c26b3 passed all OS. Pause journal ef2a428 and actor eb4b886 passed non-format checks on all OS; exact rustfmt applied. V2 negotiation and metrics awaiting exact CI.

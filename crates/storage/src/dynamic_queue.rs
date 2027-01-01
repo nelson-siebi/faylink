@@ -87,8 +87,8 @@ fn read_records(
     capacity: usize,
     version: i64,
 ) -> Result<Vec<DynamicRecord>, StorageError> {
-    let mut stmt =
-        db.prepare("SELECT position,task,fingerprint,priority,status FROM tasks ORDER BY position")?;
+    let mut stmt = db
+        .prepare("SELECT position,task,fingerprint,priority,status FROM tasks ORDER BY position")?;
     let mut rows = stmt.query([])?;
     let mut output = Vec::new();
     let mut previous = 0;
@@ -241,7 +241,10 @@ impl DynamicJournal {
             (old, new),
             (
                 DynamicStatus::Pending,
-                DynamicStatus::Running | DynamicStatus::Cancelled | DynamicStatus::NeedsReview | DynamicStatus::Paused
+                DynamicStatus::Running
+                    | DynamicStatus::Cancelled
+                    | DynamicStatus::NeedsReview
+                    | DynamicStatus::Paused
             ) | (
                 DynamicStatus::Running,
                 DynamicStatus::Pending
@@ -265,9 +268,7 @@ impl DynamicJournal {
                     | DynamicStatus::NeedsReview
             ) | (
                 DynamicStatus::Paused,
-                DynamicStatus::Pending
-                    | DynamicStatus::Cancelled
-                    | DynamicStatus::NeedsReview
+                DynamicStatus::Pending | DynamicStatus::Cancelled | DynamicStatus::NeedsReview
             )
         );
         if !valid {
@@ -347,7 +348,8 @@ mod tests {
                 status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 6));",
         )
         .unwrap();
-        db.execute("INSERT INTO meta VALUES (1,?1)", [version]).unwrap();
+        db.execute("INSERT INTO meta VALUES (1,?1)", [version])
+            .unwrap();
         db.execute(
             "INSERT INTO tasks(position,task,fingerprint,priority,status) VALUES (9,?1,?2,2,0)",
             params![task, &[7u8; 32][..]],
@@ -364,11 +366,17 @@ mod tests {
         let records = journal.records().unwrap();
         assert_eq!(records[0].fingerprint, [7; 32]);
         assert_eq!(records[0].priority, Priority::High);
-        journal.transition(task, DynamicStatus::Pending, DynamicStatus::Paused).unwrap();
+        journal
+            .transition(task, DynamicStatus::Pending, DynamicStatus::Paused)
+            .unwrap();
         drop(journal);
         let db = Connection::open(root.path().join("dynamic.sqlite3")).unwrap();
-        let version: i64 = db.query_row("SELECT version FROM meta", [], |r| r.get(0)).unwrap();
-        let position: i64 = db.query_row("SELECT position FROM tasks", [], |r| r.get(0)).unwrap();
+        let version: i64 = db
+            .query_row("SELECT version FROM meta", [], |r| r.get(0))
+            .unwrap();
+        let position: i64 = db
+            .query_row("SELECT position FROM tasks", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(version, 2);
         assert_eq!(position, 9);
         drop(db);
@@ -382,8 +390,12 @@ mod tests {
         legacy(root.path(), "wrong", 1);
         assert!(DynamicJournal::open(root.path(), 4).is_err());
         let db = Connection::open(root.path().join("dynamic.sqlite3")).unwrap();
-        let version: i64 = db.query_row("SELECT version FROM meta", [], |r| r.get(0)).unwrap();
-        let task: String = db.query_row("SELECT task FROM tasks", [], |r| r.get(0)).unwrap();
+        let version: i64 = db
+            .query_row("SELECT version FROM meta", [], |r| r.get(0))
+            .unwrap();
+        let task: String = db
+            .query_row("SELECT task FROM tasks", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(version, 1);
         assert_eq!(task, "wrong");
     }
@@ -400,19 +412,28 @@ mod tests {
         let journal = DynamicJournal::open(root.path(), 4).unwrap();
         journal.insert(a, [1; 32], Priority::Normal).unwrap();
         journal.insert(b, [2; 32], Priority::Normal).unwrap();
-        journal.transition(a, DynamicStatus::Pending, DynamicStatus::Paused).unwrap();
+        journal
+            .transition(a, DynamicStatus::Pending, DynamicStatus::Paused)
+            .unwrap();
         journal.reprioritize(a, Priority::High).unwrap();
-        journal.transition(b, DynamicStatus::Pending, DynamicStatus::Running).unwrap();
-        journal.transition(b, DynamicStatus::Running, DynamicStatus::Pausing).unwrap();
-        assert!(journal.transition(b, DynamicStatus::Pausing, DynamicStatus::Pending).is_err());
+        journal
+            .transition(b, DynamicStatus::Pending, DynamicStatus::Running)
+            .unwrap();
+        journal
+            .transition(b, DynamicStatus::Running, DynamicStatus::Pausing)
+            .unwrap();
+        assert!(journal
+            .transition(b, DynamicStatus::Pausing, DynamicStatus::Pending)
+            .is_err());
         drop(journal);
         let journal = DynamicJournal::open(root.path(), 4).unwrap();
         let records = journal.records().unwrap();
         assert_eq!(records[0].status, DynamicStatus::Paused);
         assert_eq!(records[0].priority, Priority::High);
         assert_eq!(records[1].status, DynamicStatus::NeedsReview);
-        journal.transition(a, DynamicStatus::Paused, DynamicStatus::Pending).unwrap();
+        journal
+            .transition(a, DynamicStatus::Paused, DynamicStatus::Pending)
+            .unwrap();
         assert_eq!(journal.records().unwrap()[0].status, DynamicStatus::Pending);
     }
-
 }
