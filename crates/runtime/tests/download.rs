@@ -1219,7 +1219,9 @@ fn executable_inherited_control_downloads_and_closes_on_eof() {
             "version":1,"request_id":1,"token":"11".repeat(32),"command":command
         }))
         .unwrap();
-        input.write_all(&(request.len() as u32).to_be_bytes()).unwrap();
+        input
+            .write_all(&(request.len() as u32).to_be_bytes())
+            .unwrap();
         input.write_all(&request).unwrap();
         input.flush().unwrap();
         let mut header = [0; 4];

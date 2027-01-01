@@ -40,3 +40,5 @@ ADR-016 candidate: --control-stdio is portable inherited-pipe child process, cap
 ADR-017 candidate: typed synchronous Rust ProcessClient, OS-random capability, response validation, structured remote errors and child cleanup. See docs/adr/017-typed-process-sdk.md. Prioritize async supervision/deadlines, independent owner-only IPC and release packaging next.
 
 SDK startup now verifies a successful list response before returning the client; the integration test includes rejection of an unknown manifest task. Formatting and exact hosted CI still require confirmation.
+
+Validation checkpoint: run 53069120027 is green on Linux/Windows/macOS; 53070279167 green on Linux/Windows, macOS pending. Run 53070443658 Windows child-process test passed, only fmt failed. Run 53070522648 SDK Linux Clippy/tests passed; other jobs pending. Apply any remaining exact fmt hunks from completed job logs, then verify exact head and promote only if fully green. Main remains the previously validated release.

@@ -96,3 +96,5 @@ Validation follow-up: ADR-013–015 combined commit 043bcf2 (CI 53069401908) pas
 ADR-016 candidate: actual executable control-stdio mode for Windows/Linux/macOS, trusted manifest resolver, optional durable queue, random-capability bootstrap and real process/HTTP test. Hosted CI pending. No independently installed OS service yet.
 
 ADR-017: typed ProcessClient SDK implemented; exact hosted CI pending.
+
+Validation checkpoint: dynamic persistence candidate 796b67a (run 53069120027) passed all three OS. The combined local control candidate f844815 passed Windows and Linux including stress; macOS pending. Portable executable 4e6ef09 passed Windows Clippy and all tests (including the real child process transfer); formatting only failed. SDK 59456f1 passed Linux Clippy and workspace tests and macOS/Windows Clippy; full matrix and exact follow-up head remain pending. Do not mark the candidate production-ready until all three OS are green.

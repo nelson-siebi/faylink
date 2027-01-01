@@ -30,7 +30,11 @@ pub(crate) fn read_bounded(input: &mut impl Read, maximum: usize) -> io::Result<
     Ok(Some(data))
 }
 
-pub(crate) fn write_bounded(output: &mut impl Write, data: &[u8], maximum: usize) -> io::Result<()> {
+pub(crate) fn write_bounded(
+    output: &mut impl Write,
+    data: &[u8],
+    maximum: usize,
+) -> io::Result<()> {
     if data.is_empty() || data.len() > maximum {
         return Err(io::Error::from(io::ErrorKind::InvalidData));
     }

@@ -198,7 +198,13 @@ async fn control_stdio(runtime: Runtime, options: Options, path: &str) -> Result
     let served = tokio::task::spawn_blocking(move || {
         let mut input = std::io::stdin().lock();
         let mut output = std::io::stdout().lock();
-        serve_inherited(&handle, service_clone, Some(resolver), &mut input, &mut output)
+        serve_inherited(
+            &handle,
+            service_clone,
+            Some(resolver),
+            &mut input,
+            &mut output,
+        )
     })
     .await;
     let shutdown = service.shutdown().await;
