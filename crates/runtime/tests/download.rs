@@ -1314,7 +1314,9 @@ async fn async_client_completes_and_shuts_down() {
         &manifest,
         format!(
             "1\t{}/file\t{}\t{}\n",
-            fixture.base, job.destination.display(), job.workspace.display()
+            fixture.base,
+            job.destination.display(),
+            job.workspace.display()
         ),
     )
     .unwrap();

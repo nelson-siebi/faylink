@@ -141,10 +141,7 @@ pub(crate) fn build_request(
     .map_err(|_| ClientError::Protocol)
 }
 
-pub(crate) fn decode_response(
-    frame: &[u8],
-    id: u32,
-) -> Result<Vec<ClientSnapshot>, ClientError> {
+pub(crate) fn decode_response(frame: &[u8], id: u32) -> Result<Vec<ClientSnapshot>, ClientError> {
     let response: Response = serde_json::from_slice(frame).map_err(|_| ClientError::Protocol)?;
     if response.version != CONTROL_VERSION || response.request_id != Some(id) {
         return Err(ClientError::Protocol);

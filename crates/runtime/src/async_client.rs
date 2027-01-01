@@ -27,7 +27,10 @@ impl ProcessDeadlines {
     pub fn new(operation: Duration, shutdown: Duration) -> Option<Self> {
         let valid = |d: Duration| !d.is_zero() && d <= Duration::from_secs(300);
         if valid(operation) && valid(shutdown) {
-            Some(Self { operation, shutdown })
+            Some(Self {
+                operation,
+                shutdown,
+            })
         } else {
             None
         }
@@ -90,7 +93,11 @@ impl AsyncProcessClient {
         std::thread::Builder::new()
             .name("faylink-control-io".into())
             .spawn(move || {
-                if input.write_all(&token).and_then(|()| input.flush()).is_err() {
+                if input
+                    .write_all(&token)
+                    .and_then(|()| input.flush())
+                    .is_err()
+                {
                     return;
                 }
                 while let Some(work) = receiver.blocking_recv() {
@@ -248,8 +255,8 @@ mod tests {
 
     #[tokio::test]
     async fn startup_timeout_kills_unresponsive_child() {
-        let deadlines = ProcessDeadlines::new(Duration::from_millis(100), Duration::from_secs(2))
-            .unwrap();
+        let deadlines =
+            ProcessDeadlines::new(Duration::from_millis(100), Duration::from_secs(2)).unwrap();
         let child = fake("import time; time.sleep(60)");
         let result = AsyncProcessClient::start(child, [1; 32], deadlines).await;
         assert!(matches!(result, Err(ClientError::Timeout)));
@@ -268,14 +275,16 @@ w.write(struct.pack('>I',len(a))+a)
 w.flush()
 time.sleep(60)
 "#;
-        let deadlines = ProcessDeadlines::new(Duration::from_secs(5), Duration::from_secs(2))
-            .unwrap();
+        let deadlines =
+            ProcessDeadlines::new(Duration::from_secs(5), Duration::from_secs(2)).unwrap();
         let mut client = AsyncProcessClient::start(fake(script), [1; 32], deadlines)
             .await
             .unwrap();
-        assert!(tokio::time::timeout(Duration::from_millis(100), client.list())
-            .await
-            .is_err());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), client.list())
+                .await
+                .is_err()
+        );
         assert!(matches!(client.list().await, Err(ClientError::Closed)));
     }
 }
