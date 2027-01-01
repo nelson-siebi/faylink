@@ -106,3 +106,5 @@
 - Desktop direct HTTP(S) entry with atomic local authorization and empty profile support (candidate).
 
 - Multi-row progress, active/attention/finished filters, search and queue summaries (candidate).
+
+- Chromium-family manual link proposal via native messaging (candidate).

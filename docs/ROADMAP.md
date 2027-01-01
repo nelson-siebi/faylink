@@ -74,3 +74,5 @@ Platform priority (owner decision): Windows and Linux are the required V0.5+ del
 ADR-029 candidate: live authorized catalog reload, fresh empty profile, direct URL + user-selected new destination, no restart. Python catalog tests pass; hosted empty-catalog and live-add integration must pass. Query-bearing links are deferred until credential handling. Only one local catalog writer is supported.
 
 Desktop multi-row candidate: bounded rotating progress polling, selected task first, search/state filters, real per-row percentage and active task count. Unit test covers fairness and stale gating; hosted Rust/GUI integration pending.
+
+ADR-031 candidate: explicit Chromium-family browser link proposal, exact per-user origin registration, one pending local inbox, desktop confirmation, no cookies/interception. Native host subprocess CI and real browser acceptance pending; Firefox and automatic capture deferred. See BROWSER_CANDIDATE.md.

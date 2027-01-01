@@ -44,6 +44,10 @@ class Desktop:
         self.manifest = Path(args.manifest).resolve()
         self.workspace_root = Path(args.queue_state).resolve() / "workspaces"
         self.names = catalog(self.manifest)
+        self.inbox = Path.home() / ".faylink" / "browser-inbox"
+        self.browser_enabled = self.manifest == (Path.home() / ".faylink" / "authorized.tsv").resolve()
+        if self.browser_enabled:
+            self.inbox.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.process = subprocess.Popen(
             [str(Path(args.bridge).resolve()), str(Path(args.engine).resolve()),
              str(Path(args.manifest).resolve()), str(Path(args.queue_state).resolve()), str(args.max_tasks)],
@@ -107,6 +111,8 @@ class Desktop:
         self.add.pack(side="left")
         self.new = ttk.Button(bar, text="Nouveau lien", style="Accent.TButton", command=self.new_download)
         self.new.pack(side="left", padx=(8, 0))
+        self.browser = ttk.Button(bar, text="Lien navigateur", command=self.browser_download)
+        self.browser.pack(side="left", padx=(8, 0))
         actions_bar = ttk.Frame(body)
         actions_bar.pack(fill="x", pady=(0, 12))
         self.buttons = {}
@@ -293,11 +299,31 @@ class Desktop:
         enabled = self.fresh and not self.busy and not self.closing
         self.add.configure(state="normal" if enabled and self.catalog_keys else "disabled")
         self.new.configure(state="normal" if enabled else "disabled")
+        self.browser.configure(state="normal" if enabled and self.browser_enabled else "disabled")
         for op, button in self.buttons.items():
             button.configure(state="normal" if enabled and actions.get(op) else "disabled")
         self.priority.configure(state="readonly" if enabled and actions.get("reprioritize") else "disabled")
 
-    def new_download(self):
+    def browser_download(self):
+        if not self.browser_enabled or not self.fresh or self.busy:
+            return
+        pending = self.inbox / "pending"
+        try:
+            with pending.open("rb") as stream:
+                raw = stream.read(4097)
+            if len(raw) > 4096:
+                raise ValueError("oversized proposal")
+            url = raw.decode("utf-8")
+            pending.unlink()
+        except FileNotFoundError:
+            messagebox.showinfo("Faylink", "Aucun lien proposé par le navigateur.", parent=self.root)
+            return
+        except (OSError, ValueError):
+            messagebox.showerror("Faylink", "Proposition illisible.", parent=self.root)
+            return
+        self.new_download(initial=url)
+
+    def new_download(self, initial=None):
         # Modal dialogs may process pending poll callbacks; never enqueue an
         # overlapping command. Pause polling until the dialog is dismissed.
         if self.busy or not self.fresh:
@@ -305,7 +331,7 @@ class Desktop:
         self.dialog_open = True
         try:
             url = simpledialog.askstring("Nouveau téléchargement",
-                "Lien HTTP(S) direct, sans identifiants ni paramètres secrets :", parent=self.root)
+                "Confirmez le lien HTTP(S) direct à télécharger :", parent=self.root, initialvalue=initial or "")
             if not url:
                 return
             destination = filedialog.asksaveasfilename(parent=self.root,

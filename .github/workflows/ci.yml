@@ -31,6 +31,15 @@ jobs:
         env:
           FAYLINK_TEST_DESKTOP_BRIDGE: "1"
         run: python tests/fixtures/test_desktop_bridge.py -v
+      - name: Build browser native host
+        if: "!cancelled()"
+        run: cargo +stable build --locked -p faylink-desktop-model --bin faylink-browser-host
+      - name: Native messaging integration
+        if: "!cancelled()"
+        timeout-minutes: 2
+        env:
+          FAYLINK_TEST_BROWSER_HOST: "1"
+        run: python tests/fixtures/test_browser_host.py -v
       - name: Windows private host integration
         if: "runner.os == 'Windows' && !cancelled()"
         timeout-minutes: 2

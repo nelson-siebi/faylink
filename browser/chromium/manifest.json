@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Faylink — Envoyer un lien",
+  "version": "0.1.0",
+  "description": "Proposer un lien direct à Faylink sans intercepter le téléchargement du navigateur.",
+  "permissions": ["contextMenus", "nativeMessaging", "notifications"],
+  "background": {"service_worker": "background.js"},
+  "icons": {"128": "icon.png"}
+}
