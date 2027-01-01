@@ -31,7 +31,7 @@ hung bridge. A pause on a sequential transfer may restart it from zero.
 Current limitations: prototype GUI, no system tray/installers, no dynamic
 source-entry workflow, no native notification service, one selected detail
 poll, no accessibility or visual OS test yet. Python syntax and fixture tests
-are local; actual bridge transfer test runs on the three hosted CI runners.
+are local; actual bridge transfer test runs on the two priority hosted CI runners.
 Do not claim a graphical production release until native UI acceptance tests.
 
 ## Running an extracted candidate archive

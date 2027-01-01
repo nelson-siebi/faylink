@@ -68,3 +68,5 @@ ADR-026: notification state model; next graphical shell with real engine integra
 ADR-027: local presentation bridge; next graphical shell and real process integration test.
 
 Desktop candidate: first real native shell, manifest-only; next improve native accessibility, dynamic source entry, multi-row progress, packaging and end-to-end acceptance.
+
+Platform priority (owner decision): Windows and Linux are the required V0.5+ delivery and CI targets. macOS is deferred, not declared unsupported by the core; no macOS packaging or release blockers for this milestone.

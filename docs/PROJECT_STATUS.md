@@ -132,3 +132,5 @@ ADR-027 first optional Tk desktop shell implemented, with actual Rust bridge pro
 Validation: V2, metrics and notification tests passed on Windows (CI 53153233315), only formatting failed. Exact CI hunks applied. Additional sequential restart and pre-existing destination tests added; desktop bridge exact run pending.
 
 V0.5 candidate packaging includes desktop bridge and launcher, docs and separate SHA-256 metadata; CI verification pending.
+
+Platform priority (owner decision): Windows and Linux are the required V0.5+ delivery and CI targets. macOS is deferred, not declared unsupported by the core; no macOS packaging or release blockers for this milestone.

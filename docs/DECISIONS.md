@@ -87,3 +87,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-027: bounded parent-owned desktop presentation bridge, no public listener.
 
 - ADR-027 frontend: optional Tk shell, Rust retains all state and transfer logic.
+
+- ADR-028: Windows and Linux delivery gates; defer macOS product validation without removing portable engine code.

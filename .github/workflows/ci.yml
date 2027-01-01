@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
         if: "runner.os == 'Linux' && !cancelled()"
         timeout-minutes: 12
         run: python benchmarks/stress.py --faylink target/release/faylink --size-mib 2048
-      - name: Build native candidate (Windows/macOS)
+      - name: Build native candidate (Windows)
         if: "runner.os != 'Linux' && success()"
         run: cargo +stable build --release --locked -p faylink-runtime --bin faylink
       - name: Build native desktop bridge

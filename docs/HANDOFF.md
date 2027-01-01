@@ -82,3 +82,5 @@ V2 protocol, rate/ETA, notifications tested on Windows (53153233315), exact rust
 V0.5 archive candidate includes engine + desktop bridge + launcher; check native artifacts after CI. Python/Tk required, no installer yet.
 
 CI checkpoint: bridge integration passed on Windows and Linux (53153504781 and 53153583270); the Windows tests for sequential restart and occupied destination also passed. Remaining rustfmt hunks applied; exact head CI still required, including macOS and the desktop archives. No GUI visual acceptance test performed yet.
+
+Platform priority (owner decision): Windows and Linux are the required V0.5+ delivery and CI targets. macOS is deferred, not declared unsupported by the core; no macOS packaging or release blockers for this milestone.
