@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Faylink — Envoyer un lien",
+  "version": "0.2.0",
+  "description": "Proposer les liens directs à Faylink, manuellement ou automatiquement sur autorisation.",
+  "permissions": ["contextMenus", "nativeMessaging", "notifications"],
+  "optional_permissions": ["downloads"],
+  "background": {"scripts": ["background.js"]},
+  "action": {"default_popup": "popup.html", "default_title": "Faylink"},
+  "icons": {"128": "icon.png"},
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "faylink-browser@local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {"required": ["none"]}
+    }
+  }
+}

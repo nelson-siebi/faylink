@@ -1,4 +1,4 @@
-"""Explicit per-user Chromium-family native host registration."""
+"""Explicit per-user WebExtension native host registration."""
 import argparse
 import json
 import os
@@ -6,26 +6,34 @@ import re
 from pathlib import Path
 
 HOST = "com.faylink.browser"
+FIREFOX_ID = "faylink-browser@local"
 PRODUCTS = {
     "chrome": ("Google/Chrome", "google-chrome"),
     "chromium": ("Chromium", "chromium"),
     "edge": ("Microsoft/Edge", "microsoft-edge"),
+    "firefox": ("Mozilla", None),
 }
 
 
-def manifest(host, extension_id):
-    if not re.fullmatch(r"[a-p]{32}", extension_id):
-        raise ValueError("invalid Chromium extension ID")
+def manifest(host, extension_id, browser="chrome"):
     host = Path(host).resolve(strict=True)
     if not host.is_file():
         raise ValueError("host executable required")
-    return {"name": HOST, "description": "Faylink browser link proposal",
-            "path": str(host), "type": "stdio",
-            "allowed_origins": [f"chrome-extension://{extension_id}/"]}
+    base = {"name": HOST, "description": "Faylink browser link proposal",
+            "path": str(host), "type": "stdio"}
+    if browser == "firefox":
+        if extension_id != FIREFOX_ID:
+            raise ValueError("unexpected Firefox extension ID")
+        base["allowed_extensions"] = [FIREFOX_ID]
+    elif browser in PRODUCTS and re.fullmatch(r"[a-p]{32}", extension_id):
+        base["allowed_origins"] = [f"chrome-extension://{extension_id}/"]
+    else:
+        raise ValueError("invalid Chromium extension ID")
+    return base
 
 
 def register(browser, host, extension_id):
-    value = manifest(host, extension_id)
+    value = manifest(host, extension_id, browser)
     windows_key, linux_dir = PRODUCTS[browser]
     home = Path.home()
     profile = home / ".faylink"
@@ -33,6 +41,8 @@ def register(browser, host, extension_id):
     (profile / "browser-inbox").mkdir(mode=0o700, exist_ok=True)
     if os.name == "nt":
         directory = profile / "native-hosts" / browser
+    elif browser == "firefox":
+        directory = home / ".mozilla" / "native-messaging-hosts"
     else:
         directory = Path(os.getenv("XDG_CONFIG_HOME", home / ".config")) / linux_dir / "NativeMessagingHosts"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)

@@ -118,3 +118,5 @@
 - Optional Chromium automatic link proposals with reversible permission and browser contract tests.
 
 - Standalone desktop, installer and browser registration build candidate; extracted startup CI gate.
+
+- Firefox temporary add-on candidate and exact per-user native host registration.

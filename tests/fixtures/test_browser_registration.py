@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from register_browser import manifest
+from register_browser import manifest, FIREFOX_ID
 
 
 class BrowserRegistrationTest(unittest.TestCase):
@@ -17,3 +17,13 @@ class BrowserRegistrationTest(unittest.TestCase):
             self.assertEqual(value["path"], str(host.resolve()))
             with self.assertRaises(ValueError):
                 manifest(host, "*")
+
+    def test_firefox_exact_extension_only(self):
+        with tempfile.TemporaryDirectory() as work:
+            host = Path(work) / "host"
+            host.write_bytes(b"fixture")
+            value = manifest(host, FIREFOX_ID, "firefox")
+            self.assertEqual(value["allowed_extensions"], [FIREFOX_ID])
+            self.assertNotIn("allowed_origins", value)
+            with self.assertRaises(ValueError):
+                manifest(host, "*", "firefox")

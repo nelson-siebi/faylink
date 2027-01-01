@@ -152,3 +152,5 @@ Security hardening: reserved Windows device and alternate-stream destination nam
 Validation checkpoint: 0690964 run 53155172487 passed all checks on Windows/Linux, including graphical and package tests, promoted to main. ADR-034 candidate: Chromium opt-in automatic proposal for new eligible downloads, no cancel/pause or credential access. Three Node browser contract tests pass; actual browser acceptance remains required.
 
 ADR-035 candidate: standalone per-OS desktop, setup and browser registration binaries with bundled Python/Tk, default relative engine paths, per-file checksum verification, extracted actual-binary startup smoke after packaging. Local synthetic archive and tamper tests pass; PyInstaller build and hosted runtime tests pending. No signing, macOS, or system-level install.
+
+ADR-036 candidate: shared browser implementation with Firefox MV3 manifest and exact per-user native host extension ID registration; packaged both variants; local registration/hash/manifest consistency fixtures pass. Real Firefox acceptance and signing pending.

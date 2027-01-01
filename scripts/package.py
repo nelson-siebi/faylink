@@ -1,5 +1,6 @@
 """Build a native candidate archive. No installer, external service or signing."""
 import argparse
+import importlib.util
 import hashlib
 import json
 import os
@@ -109,7 +110,11 @@ def package(binary, output, commit, *, system=None, machine=None, desktop_bridge
             executables.add(host_name)
             shutil.copyfile(ROOT / "scripts" / "register_browser.py", staging / "register_browser.py")
             shutil.copyfile(ROOT / "docs" / "BROWSER_CANDIDATE.md", staging / "BROWSER_CANDIDATE.md")
-            shutil.copytree(ROOT / "browser" / "chromium", staging / "browser" / "chromium")
+            # Import by file path so package.py can also be used as a fixture module.
+            spec = importlib.util.spec_from_file_location("build_extensions", ROOT / "scripts" / "build_extensions.py")
+            builder = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(builder)
+            builder.build(staging / "browser")
             metadata["browser"] = {"host": host_name, "host_sha256": digest(host)}
         metadata["files"] = {
             path.relative_to(staging).as_posix(): digest(path)

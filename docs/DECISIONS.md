@@ -103,3 +103,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-034: optional browser download event permission; proposal only, no automatic cancellation or duplicate transfer without desktop confirmation.
 
 - ADR-035: optional standalone Python/Tk distribution alongside source launcher, platform-specific build and extracted installer/GUI smoke gates.
+
+- ADR-036: generate Chromium and Firefox variants from shared source, with exact per-browser native messaging authorization.

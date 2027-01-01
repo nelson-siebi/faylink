@@ -30,3 +30,23 @@ subprocess test covers rejection and single-slot behavior on Windows/Linux.
 ## Optional automatic proposals
 
 Open the extension popup and grant the optional Downloads permission. Only new compatible safe, non-incognito HTTP(S) browser downloads are proposed; redirected, extension-originated and secret-bearing links are skipped. The native inbox still accepts one pending offer. The ordinary transfer is never paused, cancelled or changed. Confirm the URL and destination in Faylink only if you want a separate transfer; manually manage the browser copy. Revoke the permission in the popup to disable proposals. No history enumeration, cookies or host-wide permission. Node contract fixtures mock the browser API; browser UX acceptance remains open.
+
+## Firefox candidate
+
+A separate Firefox MV3 manifest shares exactly the Chromium background and
+popup code. Build the unpacked pair from the repository:
+```sh
+python scripts/build_extensions.py --output target/extensions
+```
+Or use the packaged browser/firefox directory. In Firefox 140+, load its
+manifest.json as a temporary add-on via about:debugging. Register the exact
+fixed add-on ID (the native host accepts one ID, not a wildcard):
+```sh
+python scripts/register_browser.py firefox faylink-browser@local target/debug/faylink-browser-host
+```
+On Windows append .exe; the frozen registration utility can replace Python.
+Firefox uses its own per-user manifest and allowed_extensions instead of
+allowed_origins. Linux distribution-specific sandboxed browsers may require
+additional native messaging configuration. Real Firefox acceptance, signing
+and extension-store distribution remain pending; temporary installation is
+not persistent after restarting Firefox. No automatic cancellation.

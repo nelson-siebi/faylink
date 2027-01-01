@@ -31,6 +31,8 @@ class InstallTest(unittest.TestCase):
             target = installer.install_payload(extracted, root / "versions")
             self.assertEqual((target / "browser/chromium/manifest.json").read_bytes(),
                              (ROOT / "browser/chromium/manifest.json").read_bytes())
+            self.assertEqual((target / "browser/firefox/background.js").read_bytes(),
+                             (target / "browser/chromium/background.js").read_bytes())
             self.assertEqual(installer.install_payload(extracted, root / "versions"), target)
             (extracted / "desktop.py").write_text("altered")
             with self.assertRaises(ValueError):
