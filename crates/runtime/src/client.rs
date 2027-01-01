@@ -242,9 +242,15 @@ pub(crate) fn decode_response(
     }
     match (response.status.as_str(), response.tasks, response.code) {
         ("ok", Some(tasks), None) => {
-            let tasks = tasks.into_iter().map(ClientSnapshot::try_from).collect::<Result<Vec<_>, _>>()?;
-            if version == LEGACY_CONTROL_VERSION && tasks.iter().any(|task|
-                matches!(task.state, ClientState::Pausing | ClientState::Paused)) {
+            let tasks = tasks
+                .into_iter()
+                .map(ClientSnapshot::try_from)
+                .collect::<Result<Vec<_>, _>>()?;
+            if version == LEGACY_CONTROL_VERSION
+                && tasks
+                    .iter()
+                    .any(|task| matches!(task.state, ClientState::Pausing | ClientState::Paused))
+            {
                 return Err(ClientError::Protocol);
             }
             Ok(tasks)
@@ -332,7 +338,9 @@ impl ProcessClient {
                 client.version = LEGACY_CONTROL_VERSION;
                 client.list()?;
             }
-            result => { result?; }
+            result => {
+                result?;
+            }
         }
         Ok(client)
     }
@@ -479,7 +487,9 @@ mod tests {
         let legacy = decode_response(&response(None), CONTROL_VERSION, 1).unwrap();
         assert!(legacy[0].progress.is_none());
         let current = response(Some(observation("42", json!("32"))));
-        let progress = decode_response(&current, CONTROL_VERSION, 1).unwrap()[0].progress.unwrap();
+        let progress = decode_response(&current, CONTROL_VERSION, 1).unwrap()[0]
+            .progress
+            .unwrap();
         assert_eq!(progress.bytes, 42);
         assert_eq!(progress.durable_bytes, Some(32));
         assert_eq!(progress.total, None);

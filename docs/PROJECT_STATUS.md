@@ -128,3 +128,5 @@ ADR-026: bounded desktop notification model with explicit policy, authoritative 
 ADR-027: local Rust presentation bridge candidate connects async SDK, queue model, progress/ETA and notifications. Frontend and process test next.
 
 ADR-027 first optional Tk desktop shell implemented, with actual Rust bridge process transfer test in CI. GUI not visually validated in this headless environment.
+
+Validation: V2, metrics and notification tests passed on Windows (CI 53153233315), only formatting failed. Exact CI hunks applied. Additional sequential restart and pre-existing destination tests added; desktop bridge exact run pending.

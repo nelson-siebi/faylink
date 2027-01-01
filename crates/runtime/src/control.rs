@@ -293,7 +293,11 @@ impl LocalControl {
             );
         }
         let Ok(_permit) = self.in_flight.try_acquire() else {
-            return encode(LEGACY_CONTROL_VERSION, None, Body::Error { code: Code::Busy });
+            return encode(
+                LEGACY_CONTROL_VERSION,
+                None,
+                Body::Error { code: Code::Busy },
+            );
         };
         let request: Request = match serde_json::from_slice(frame) {
             Ok(request) => request,
@@ -376,7 +380,10 @@ impl LocalControl {
                 }
                 let id = task_id(&task)?;
                 let resolver = self.resolver.as_ref().ok_or(Code::ResolverUnavailable)?;
-                let job = resolver.resolve(id).await.map_err(|_| Code::SourceRejected)?;
+                let job = resolver
+                    .resolve(id)
+                    .await
+                    .map_err(|_| Code::SourceRejected)?;
                 if job.spec.id != id {
                     return Err(Code::SourceRejected);
                 }

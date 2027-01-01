@@ -31,7 +31,12 @@ impl NoticePolicy {
         if !(1..=256).contains(&capacity) {
             return None;
         }
-        Some(Self { capacity, completed, problems, stopped })
+        Some(Self {
+            capacity,
+            completed,
+            problems,
+            stopped,
+        })
     }
 }
 
@@ -55,7 +60,11 @@ impl Default for NoticeQueue {
 
 impl NoticeQueue {
     pub(crate) fn new(policy: NoticePolicy) -> Self {
-        Self { policy, queue: VecDeque::with_capacity(policy.capacity), dropped: 0 }
+        Self {
+            policy,
+            queue: VecDeque::with_capacity(policy.capacity),
+            dropped: 0,
+        }
     }
 
     pub(crate) fn transition(&mut self, task: TaskId, old: ClientState, new: ClientState) {
@@ -81,6 +90,9 @@ impl NoticeQueue {
     }
 
     pub(crate) fn drain(&mut self) -> (Vec<Notice>, u64) {
-        (self.queue.drain(..).collect(), std::mem::take(&mut self.dropped))
+        (
+            self.queue.drain(..).collect(),
+            std::mem::take(&mut self.dropped),
+        )
     }
 }

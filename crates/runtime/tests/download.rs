@@ -1541,13 +1541,20 @@ async fn v2_control_pause_and_resume_require_authorized_binding() {
     let task = format!("{:032x}", job.spec.id.get());
     let slow = runtime(1).with_bandwidth_limit(Some(4096)).unwrap();
     let (service, worker) = ServiceHandle::start(slow, 4).unwrap();
-    let control = LocalControl::new(service.clone(), Some(Arc::new(Resolver(job.clone()))), [7;32], 2).unwrap();
+    let control = LocalControl::new(
+        service.clone(),
+        Some(Arc::new(Resolver(job.clone()))),
+        [7; 32],
+        2,
+    )
+    .unwrap();
     let control = &control;
     let call = |version, op: &str| {
         let data = serde_json::to_vec(&json!({
             "version":version,"request_id":1,"token":"07".repeat(32),
             "command":{"op":op,"task":task}
-        })).unwrap();
+        }))
+        .unwrap();
         async move { serde_json::from_slice::<Value>(&control.handle_frame(&data).await).unwrap() }
     };
     assert_eq!(call(2, "submit").await["status"], "ok");
@@ -1561,7 +1568,9 @@ async fn v2_control_pause_and_resume_require_authorized_binding() {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
     assert_eq!(call(1, "status").await["code"], "unsupported_version");
     assert_eq!(call(1, "resume").await["code"], "unsupported_version");
     assert_eq!(call(2, "resume").await["status"], "ok");
@@ -1572,8 +1581,88 @@ async fn v2_control_pause_and_resume_require_authorized_binding() {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
     assert_eq!(fs::read(job.destination).unwrap(), expected());
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+}
+
+#[tokio::test]
+async fn paused_sequential_transfer_restarts_without_false_resume() {
+    use faylink_runtime::{ProgressPhase, ServiceHandle, ServiceState};
+    let fixture = Fixture::start();
+    let root = tempdir().unwrap();
+    let job = fixture.job(root.path(), "/no-range", 1);
+    let task = job.spec.id;
+    let slow = runtime(1).with_bandwidth_limit(Some(4096)).unwrap();
+    let (service, worker) = ServiceHandle::start(slow, 4).unwrap();
+    service.submit(job.clone()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let view = service.progress(task).await.unwrap();
+            if let Some(p) = view.progress {
+                if p.phase == ProgressPhase::Transferring && p.bytes > 0 {
+                    assert_eq!(p.durable_bytes, None);
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    service.pause(task).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let state = service.status(task).await.unwrap().state;
+            if state == ServiceState::Paused {
+                break;
+            }
+            assert_eq!(state, ServiceState::Pausing);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    service.resume(job.clone()).await.unwrap();
+    let report = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match service.status(task).await.unwrap().state {
+                ServiceState::Completed(report) => break report,
+                ServiceState::Queued | ServiceState::Running => {}
+                other => panic!("unexpected sequential state {other:?}"),
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(report.resumed_bytes, 0);
+    assert_eq!(fs::read(job.destination).unwrap(), expected());
+    service.shutdown().await.unwrap();
+    worker.await.unwrap();
+}
+
+#[tokio::test]
+async fn paused_resume_refuses_existing_output() {
+    use faylink_runtime::{ServiceHandle, ServiceState};
+    let fixture = Fixture::start();
+    let root = tempdir().unwrap();
+    let job = fixture.job(root.path(), "/file", 2);
+    let task = job.spec.id;
+    let slow = runtime(1).with_bandwidth_limit(Some(1024)).unwrap();
+    let (service, worker) = ServiceHandle::start(slow, 4).unwrap();
+    service.submit(fixture.job(root.path(), "/file", 1)).await.unwrap();
+    service.submit(job.clone()).await.unwrap();
+    assert_eq!(service.pause(task).await.unwrap().state, ServiceState::Paused);
+    fs::write(&job.destination, b"existing output").unwrap();
+    assert_eq!(
+        service.resume(job.clone()).await.unwrap().state,
+        ServiceState::NeedsReview
+    );
+    assert_eq!(fs::read(job.destination).unwrap(), b"existing output");
     service.shutdown().await.unwrap();
     worker.await.unwrap();
 }

@@ -76,3 +76,5 @@ ADR-026 candidate: model notices from authoritative task state, coalesced and bo
 ADR-027 candidate: faylink-desktop-bridge binary, trusted manifest, queue state, redacted presentation JSON lines. Build and process-test before distribution.
 
 Desktop candidate: scripts/desktop.py, setup in docs/DESKTOP_CANDIDATE.md; validate bridge integration, GUI UI/UX and release packaging next.
+
+V2 protocol, rate/ETA, notifications tested on Windows (53153233315), exact rustfmt applied. Sequential restart and existing destination tests added; do not claim full V0.5 green before bridge CI.

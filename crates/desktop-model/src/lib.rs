@@ -35,8 +35,10 @@ impl Actions {
         use ClientState::*;
         Self {
             attach_source: state == AwaitingSource,
-            cancel: matches!(state, AwaitingSource | Queued | Running) || (pause_supported && state == Paused),
-            reprioritize: matches!(state, AwaitingSource | Queued) || (pause_supported && state == Paused),
+            cancel: matches!(state, AwaitingSource | Queued | Running)
+                || (pause_supported && state == Paused),
+            reprioritize: matches!(state, AwaitingSource | Queued)
+                || (pause_supported && state == Paused),
             pause: pause_supported && matches!(state, AwaitingSource | Queued | Running),
             resume: pause_supported && state == Paused,
             forget: matches!(
@@ -108,7 +110,8 @@ impl QueueModel {
             self.selected = None;
         }
         self.meters.retain(|key, _| {
-            next.get(key).is_some_and(|row| row.state == ClientState::Running)
+            next.get(key)
+                .is_some_and(|row| row.state == ClientState::Running)
         });
         if was_fresh {
             for (key, row) in &next {
@@ -205,7 +208,9 @@ impl QueueModel {
         }
         self.rows
             .get(&task.get())
-            .map_or_else(Actions::default, |row| Actions::for_state(row.state, self.pause_supported))
+            .map_or_else(Actions::default, |row| {
+                Actions::for_state(row.state, self.pause_supported)
+            })
     }
 
     /// Fixed presentation order, not a claim about actual scheduler order.
@@ -354,15 +359,23 @@ mod tests {
     fn notifications_use_authoritative_transitions_without_reconnect_storm() {
         use crate::notifications::NoticeKind;
         let mut model = QueueModel::default();
-        model.reconcile(vec![row(1, ClientState::Completed, Priority::Normal)]).unwrap();
+        model
+            .reconcile(vec![row(1, ClientState::Completed, Priority::Normal)])
+            .unwrap();
         assert!(model.take_notices().0.is_empty());
-        model.reconcile(vec![row(1, ClientState::Running, Priority::Normal)]).unwrap();
+        model
+            .reconcile(vec![row(1, ClientState::Running, Priority::Normal)])
+            .unwrap();
         model.update_progress(id(1), row(1, ClientState::Completed, Priority::Normal));
         assert_eq!(model.take_notices().0[0].kind, NoticeKind::Completed);
-        model.reconcile(vec![row(1, ClientState::Completed, Priority::Normal)]).unwrap();
+        model
+            .reconcile(vec![row(1, ClientState::Completed, Priority::Normal)])
+            .unwrap();
         assert!(model.take_notices().0.is_empty());
         model.disconnected();
-        model.reconcile(vec![row(1, ClientState::Failed, Priority::Normal)]).unwrap();
+        model
+            .reconcile(vec![row(1, ClientState::Failed, Priority::Normal)])
+            .unwrap();
         assert!(model.take_notices().0.is_empty());
     }
 
@@ -370,18 +383,21 @@ mod tests {
     fn notice_queue_is_bounded_and_reports_overflow() {
         let mut model = QueueModel::default();
         model.set_notice_policy(NoticePolicy::new(1, true, true, false).unwrap());
-        model.reconcile(vec![
-            row(1, ClientState::Running, Priority::Normal),
-            row(2, ClientState::Running, Priority::Normal),
-        ]).unwrap();
-        model.reconcile(vec![
-            row(1, ClientState::Completed, Priority::Normal),
-            row(2, ClientState::Failed, Priority::Normal),
-        ]).unwrap();
+        model
+            .reconcile(vec![
+                row(1, ClientState::Running, Priority::Normal),
+                row(2, ClientState::Running, Priority::Normal),
+            ])
+            .unwrap();
+        model
+            .reconcile(vec![
+                row(1, ClientState::Completed, Priority::Normal),
+                row(2, ClientState::Failed, Priority::Normal),
+            ])
+            .unwrap();
         let (notices, dropped) = model.take_notices();
         assert_eq!(dropped, 1);
         assert_eq!(notices.len(), 1);
         assert_eq!(notices[0].task, id(2));
     }
-
 }

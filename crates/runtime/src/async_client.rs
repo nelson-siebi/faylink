@@ -2,7 +2,8 @@
 //! owns the pipes; the supervisor retains the child handle for cancellation.
 use crate::{
     client::{
-        build_request, decode_response, process_command, random_token, ClientError, ClientSnapshot, RemoteCode,
+        build_request, decode_response, process_command, random_token, ClientError, ClientSnapshot,
+        RemoteCode,
     },
     control::{CONTROL_VERSION, LEGACY_CONTROL_VERSION, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES},
     inherited_control::{read_bounded, write_bounded},
@@ -125,7 +126,9 @@ impl AsyncProcessClient {
                 client.version = LEGACY_CONTROL_VERSION;
                 client.list().await?;
             }
-            result => { result?; }
+            result => {
+                result?;
+            }
         }
         Ok(client)
     }
@@ -158,7 +161,12 @@ impl AsyncProcessClient {
         };
         let response = tokio::time::timeout(limit, async {
             sender
-                .send(Work { id, version, command, reply })
+                .send(Work {
+                    id,
+                    version,
+                    command,
+                    reply,
+                })
                 .await
                 .map_err(|_| ClientError::Closed)?;
             result.await.map_err(|_| ClientError::Closed)?
@@ -342,9 +350,10 @@ while True:
     w.write(struct.pack('>I',len(a))+a)
     w.flush()
 "#;
-        let mut client = AsyncProcessClient::start(fake(script), [1; 32], ProcessDeadlines::default())
-            .await
-            .unwrap();
+        let mut client =
+            AsyncProcessClient::start(fake(script), [1; 32], ProcessDeadlines::default())
+                .await
+                .unwrap();
         assert_eq!(client.protocol_version(), 1);
         assert!(matches!(
             client.pause(TaskId::new(1).unwrap()).await,
@@ -353,5 +362,4 @@ while True:
         assert!(client.list().await.unwrap().is_empty());
         assert!(client.shutdown().await.unwrap().success());
     }
-
 }
