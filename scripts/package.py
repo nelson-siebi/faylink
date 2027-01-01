@@ -20,7 +20,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def package(binary, output, commit, *, system=None, machine=None, desktop_bridge=None):
+def package(binary, output, commit, *, system=None, machine=None, desktop_bridge=None, browser_host=None):
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError("invalid git commit")
     system = system or platform.system().lower()
@@ -35,6 +35,10 @@ def package(binary, output, commit, *, system=None, machine=None, desktop_bridge
         not desktop_bridge.is_file() or desktop_bridge.stat().st_size == 0
     ):
         raise ValueError("missing desktop bridge")
+    if browser_host is not None and (
+        desktop_bridge is None or not browser_host.is_file() or browser_host.stat().st_size == 0
+    ):
+        raise ValueError("missing browser host or desktop bridge")
     name = f"faylink-{system}-{machine}-{commit[:12]}"
     executable = "faylink.exe" if system == "windows" else "faylink"
     output.mkdir(parents=True, exist_ok=True)
@@ -68,6 +72,8 @@ def package(binary, output, commit, *, system=None, machine=None, desktop_bridge
             shutil.copyfile(ROOT / "scripts" / "desktop.py", staging / "desktop.py")
             shutil.copyfile(ROOT / "scripts" / "local_catalog.py", staging / "local_catalog.py")
             shutil.copyfile(ROOT / "scripts" / "native_notices.py", staging / "native_notices.py")
+            shutil.copyfile(ROOT / "scripts" / "install.py", staging / "install.py")
+            shutil.copyfile(ROOT / "docs" / "INSTALL_CANDIDATE.md", staging / "INSTALL_CANDIDATE.md")
             shutil.copyfile(ROOT / "docs" / "DESKTOP_CANDIDATE.md", staging / "DESKTOP_CANDIDATE.md")
             metadata["desktop"] = {
                 "bridge": bridge_name,
@@ -78,21 +84,35 @@ def package(binary, output, commit, *, system=None, machine=None, desktop_bridge
                 "notices_sha256": digest(staging / "native_notices.py"),
                 "requires": "Python 3 with Tkinter",
             }
+        if browser_host is not None:
+            host_name = "faylink-browser-host.exe" if system == "windows" else "faylink-browser-host"
+            host = staging / host_name
+            shutil.copyfile(browser_host, host)
+            host.chmod(0o755)
+            executables.add(host_name)
+            shutil.copyfile(ROOT / "scripts" / "register_browser.py", staging / "register_browser.py")
+            shutil.copyfile(ROOT / "docs" / "BROWSER_CANDIDATE.md", staging / "BROWSER_CANDIDATE.md")
+            shutil.copytree(ROOT / "browser" / "chromium", staging / "browser" / "chromium")
+            metadata["browser"] = {"host": host_name, "host_sha256": digest(host)}
+        metadata["files"] = {
+            path.relative_to(staging).as_posix(): digest(path)
+            for path in sorted(staging.rglob("*")) if path.is_file()
+        }
         (staging / "BUILD.json").write_text(
             json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
         )
-        files = sorted(staging.iterdir())
+        files = sorted(path for path in staging.rglob("*") if path.is_file())
         if system == "windows":
             archive = output / f"{name}.zip"
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
                 for path in files:
-                    writer.write(path, path.name)
+                    writer.write(path, path.relative_to(staging).as_posix())
         else:
             archive = output / f"{name}.tar.gz"
             with tarfile.open(archive, "w:gz") as writer:
                 for path in files:
                     # Use portable archive permissions rather than host chmod.
-                    info = writer.gettarinfo(str(path), arcname=path.name)
+                    info = writer.gettarinfo(str(path), arcname=path.relative_to(staging).as_posix())
                     info.mode = 0o755 if path.name in executables else 0o644
                     with path.open("rb") as stream:
                         writer.addfile(info, stream)
@@ -105,6 +125,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--desktop", action="store_true", help="include the built desktop bridge and launcher")
+    parser.add_argument("--browser", action="store_true", help="include the built browser native host and extension")
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--commit", default=os.environ.get("GITHUB_SHA"))
     args = parser.parse_args()
@@ -119,7 +140,8 @@ def main():
         bridge = ROOT / "target" / "release" / (
             "faylink-desktop-bridge.exe" if os.name == "nt" else "faylink-desktop-bridge"
         )
-    archive, checksum = package(binary, args.output, args.commit, desktop_bridge=bridge)
+    host = ROOT / "target" / "release" / ("faylink-browser-host.exe" if os.name == "nt" else "faylink-browser-host") if args.browser else None
+    archive, checksum = package(binary, args.output, args.commit, desktop_bridge=bridge, browser_host=host)
     print(archive)
     print(checksum)
 

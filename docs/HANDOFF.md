@@ -92,3 +92,5 @@ Desktop multi-row candidate: bounded rotating progress polling, selected task fi
 ADR-031 candidate: explicit Chromium-family browser link proposal, exact per-user origin registration, one pending local inbox, desktop confirmation, no cookies/interception. Native host subprocess CI and real browser acceptance pending; Firefox and automatic capture deferred. See BROWSER_CANDIDATE.md.
 
 Validation checkpoint: cb7d0f9 CI 53154342283 fully green on Windows/Linux, promoted to main. Dynamic entry c1a99f2 real bridge integration passed both OS; Windows Python test assertion compared unresolved short path with canonical path, corrected. Native notices candidate: opt-in bounded worker, Windows shell balloon and Linux notify-send, counts only; actual OS delivery requires interactive acceptance.
+
+ADR-033 candidate: full desktop/browser archives with per-file hashes, current-user versioned installer, Windows Start Menu and Linux desktop entries. Local package/tamper tests pass; real runner release archive, shortcut and GUI acceptance still required. Python/Tk 3.11+ prerequisite; no signing or bundled runtime.

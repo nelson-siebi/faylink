@@ -1,0 +1,37 @@
+import importlib.util
+import platform
+import tempfile
+import unittest
+from pathlib import Path
+import shutil
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def module(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    value = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(value)
+    return value
+
+
+class InstallTest(unittest.TestCase):
+    def test_package_install_and_refuse_modified_files(self):
+        installer, packager = module("install"), module("package")
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            for name in ("engine", "bridge", "host"):
+                (root / name).write_bytes(name.encode())
+            archive, _ = packager.package(root / "engine", root / "out", "c" * 40,
+                                          system=platform.system().lower(), machine=platform.machine().lower(),
+                                          desktop_bridge=root / "bridge", browser_host=root / "host")
+            extracted = root / "extracted"
+            shutil.unpack_archive(archive, extracted)
+            target = installer.install_payload(extracted, root / "versions")
+            self.assertEqual((target / "browser/chromium/manifest.json").read_bytes(),
+                             (ROOT / "browser/chromium/manifest.json").read_bytes())
+            self.assertEqual(installer.install_payload(extracted, root / "versions"), target)
+            (extracted / "desktop.py").write_text("altered")
+            with self.assertRaises(ValueError):
+                installer.install_payload(extracted, root / "other")
+            self.assertFalse((root / "other").exists())

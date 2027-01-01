@@ -65,10 +65,10 @@ jobs:
         run: cargo +stable build --release --locked -p faylink-runtime --bin faylink
       - name: Build native desktop bridge
         if: "success()"
-        run: cargo +stable build --release --locked -p faylink-desktop-model --bin faylink-desktop-bridge
+        run: cargo +stable build --release --locked -p faylink-desktop-model --bins
       - name: Package native candidate and SHA-256
         if: "success()"
-        run: python scripts/package.py --desktop
+        run: python scripts/package.py --desktop --browser
       - name: Upload candidate archive
         if: "success()"
         uses: actions/upload-artifact@v4

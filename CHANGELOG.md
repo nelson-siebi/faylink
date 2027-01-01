@@ -110,3 +110,5 @@
 - Chromium-family manual link proposal via native messaging (candidate).
 
 - Optional system notification adapter on Windows/Linux (candidate).
+
+- Versioned desktop/browser packaging and Windows/Linux per-user installation script (candidate).
