@@ -40,3 +40,12 @@ Unix hosts can bind PrivateUnixControl in an existing trusted user-private
 directory, then invoke serve_one. The socket is owner-only and peer UID
 checked before framing; still supply a fresh random capability. Windows
 named-pipe transport and executable composition remain unimplemented.
+
+## Portable child-process transport
+
+Spawn faylink with --control-stdio MANIFEST.tsv and optional --queue-state
+DIR, using inherited private stdin/stdout pipes (not a terminal). First send
+32 fresh random raw capability bytes, then use the length-prefixed v1 JSON
+frames with that capability encoded in hex. No token in argv or environment.
+The child accepts only manifest-authorized task IDs. EOF requests orderly
+shutdown; the supervising parent owns timeouts and process lifetime.

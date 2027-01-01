@@ -1,15 +1,17 @@
 use faylink_config::{NetworkConfig, Settings};
-use faylink_contracts::{Cancellation, SourceRef};
-use faylink_domain::{Priority, ResourceId, TaskId, TaskSpec};
+use faylink_contracts::{Cancellation, PortFuture, SourceRef};
+use faylink_domain::{DownloadError, Priority, ResourceId, TaskId, TaskSpec};
 use faylink_protocol_http::{HttpAdapter, HttpPolicy};
 use faylink_runtime::{
-    BatchScheduler, DownloadJob, DownloadReport, QueueOutcome, QueueStatus, RetryPolicy, Runtime,
+    control::JobResolver, inherited_control::serve_inherited, BatchScheduler, DownloadJob,
+    DownloadReport, QueueOutcome, QueueStatus, RetryPolicy, Runtime, ServiceHandle,
 };
-use std::{env, fs, io::Read, path::PathBuf, process::ExitCode, sync::Arc};
+use std::{collections::HashMap, env, fs, io::Read, path::PathBuf, process::ExitCode, sync::Arc};
 
 const USAGE: &str =
     "Usage: faylink [--no-retry] [--fixed-workers] [--config FILE] [--checkpoint-bytes N] [--rate-limit BYTES_PER_SEC] <task-id-hex> <url> <destination> <workspace> [expected-sha256]\n\
      Batch: faylink [options] [--max-tasks N] [--queue-state DIR] [--retry-failed] --batch <TSV-file>\n\
+     Control child: faylink [options] [--max-tasks N] [--queue-state DIR] --control-stdio <TSV-file>\n\
      TSV: task-id, URL, destination, workspace, optional SHA-256 and optional priority (low/normal/high), separated by tabs.\n\
      Reuse the same task ID, URL and workspace to resume a validated ranged download.\n\
      Only use authorized URLs and trusted local directories.";
@@ -156,6 +158,52 @@ fn batch(path: &str) -> Result<Vec<DownloadJob>, &'static str> {
     Ok(jobs)
 }
 
+struct ManifestResolver(HashMap<TaskId, DownloadJob>);
+
+impl JobResolver for ManifestResolver {
+    fn resolve(&self, task: TaskId) -> PortFuture<'_, DownloadJob> {
+        Box::pin(async move {
+            self.0.get(&task).cloned().ok_or(DownloadError::SourceUnavailable)
+        })
+    }
+}
+
+async fn control_stdio(runtime: Runtime, options: Options, path: &str) -> Result<(), &'static str> {
+    if options.retry_failed {
+        return Err("--retry-failed is only available for batch mode");
+    }
+    let mut catalog = HashMap::new();
+    for job in batch(path)? {
+        if catalog.insert(job.spec.id, job).is_some() {
+            return Err("Duplicate task ID in authorized manifest");
+        }
+    }
+    let resolver: Arc<dyn JobResolver> = Arc::new(ManifestResolver(catalog));
+    let limit = options.max_tasks.unwrap_or(4.min(options.config.global_workers()));
+    let (service, worker) = if let Some(root) = options.queue_state {
+        fs::create_dir_all(&root).map_err(|_| "Cannot create queue directory")?;
+        ServiceHandle::start_persistent(runtime, 1024, limit, root)
+            .await
+            .map_err(|_| "Cannot open persistent service")?
+    } else {
+        ServiceHandle::start_parallel(runtime, 1024, limit).ok_or("Invalid service policy")?
+    };
+    let handle = tokio::runtime::Handle::current();
+    let service_clone = service.clone();
+    let served = tokio::task::spawn_blocking(move || {
+        let mut input = std::io::stdin().lock();
+        let mut output = std::io::stdout().lock();
+        serve_inherited(&handle, service_clone, Some(resolver), &mut input, &mut output)
+    })
+    .await;
+    let shutdown = service.shutdown().await;
+    let joined = worker.await;
+    if !matches!(served, Ok(Ok(()))) || shutdown.is_err() || joined.is_err() {
+        return Err("Control session failed");
+    }
+    Ok(())
+}
+
 fn print_report(report: DownloadReport) {
     print!(
         "Completed: {:?}, {} bytes, {} resumed, SHA-256 ",
@@ -186,6 +234,12 @@ async fn run() -> Result<(), &'static str> {
         .ok_or("Invalid checkpoint size (1024 to 1048576)")?
         .with_bandwidth_limit(options.rate)
         .ok_or("Invalid rate limit (1 to 1073741824 bytes/s)")?;
+    if args.first().is_some_and(|arg| arg == "--control-stdio") {
+        if args.len() != 2 {
+            return Err(USAGE);
+        }
+        return control_stdio(runtime, options, &args[1]).await;
+    }
     let cancel = Cancellation::default();
     if args.first().is_some_and(|arg| arg == "--batch") {
         if args.len() != 2 {

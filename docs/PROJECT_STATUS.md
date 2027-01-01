@@ -92,3 +92,5 @@ ADR-014 candidate: bounded length-prefixed stream driver with deadlines and in-m
 ADR-015 candidate: actual private Unix socket adapter, directory/socket permissions, peer UID and real socket integration test. Windows named pipe, token distribution and executable service still pending. Hosted CI required.
 
 Validation follow-up: ADR-013–015 combined commit 043bcf2 (CI 53069401908) passed Windows and Linux compile, Clippy, Rust/Python tests and Linux release/stress; only formatting failed. Applied exact CI rustfmt diff; macOS still running at last check.
+
+ADR-016 candidate: actual executable control-stdio mode for Windows/Linux/macOS, trusted manifest resolver, optional durable queue, random-capability bootstrap and real process/HTTP test. Hosted CI pending. No independently installed OS service yet.

@@ -4,6 +4,7 @@ mod bandwidth;
 pub mod control;
 mod cooldown;
 pub mod framing;
+pub mod inherited_control;
 mod persistent;
 mod policy;
 mod progress;
@@ -79,6 +80,7 @@ pub struct DownloadReport {
     pub peak_workers: u32,
 }
 
+#[derive(Clone)]
 pub struct DownloadJob {
     pub spec: TaskSpec,
     pub source: Arc<SourceRef>,

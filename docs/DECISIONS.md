@@ -60,3 +60,6 @@ See [ADR-014](adr/014-private-framing.md): bounded length-prefixed duplex driver
 
 ## Unix IPC adapter
 See [ADR-015](adr/015-unix-control.md): owner-only Unix socket, peer UID, no-clobber endpoint and framed authenticated control.
+
+## Portable child process
+See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and binary bootstrap rather than an inadequately protected Windows named-pipe server.

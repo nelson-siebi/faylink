@@ -1183,3 +1183,56 @@ async fn unix_private_socket_checks_permissions_and_serves_real_peer() {
     service.shutdown().await.unwrap();
     worker.await.unwrap();
 }
+
+#[test]
+fn executable_inherited_control_downloads_and_closes_on_eof() {
+    use std::io::{Read, Write};
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    let job = f.job(root.path(), "/file", 1);
+    let manifest = root.path().join("authorized.tsv");
+    fs::write(
+        &manifest,
+        format!("1\t{}/file\t{}\t{}\n", f.base, job.destination.display(), job.workspace.display()),
+    ).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_faylink"))
+        .arg("--max-tasks").arg("1")
+        .arg("--control-stdio").arg(&manifest)
+        .stdin(Stdio::piped()).stdout(Stdio::piped())
+        .spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = child.stdout.take().unwrap();
+    input.write_all(&[17; 32]).unwrap();
+    input.flush().unwrap();
+    let mut exchange = |command: serde_json::Value| {
+        let request = serde_json::to_vec(&serde_json::json!({
+            "version":1,"request_id":1,"token":"11".repeat(32),"command":command
+        })).unwrap();
+        input.write_all(&(request.len() as u32).to_be_bytes()).unwrap();
+        input.write_all(&request).unwrap();
+        input.flush().unwrap();
+        let mut header = [0; 4];
+        output.read_exact(&mut header).unwrap();
+        let size = u32::from_be_bytes(header) as usize;
+        assert!(size <= faylink_runtime::control::MAX_RESPONSE_BYTES);
+        let mut data = vec![0; size];
+        output.read_exact(&mut data).unwrap();
+        serde_json::from_slice::<serde_json::Value>(&data).unwrap()
+    };
+    let id = format!("{:032x}", 1);
+    let accepted = exchange(serde_json::json!({"op":"submit","task":id}));
+    assert_eq!(accepted["status"], "ok");
+    let start = std::time::Instant::now();
+    loop {
+        let state = exchange(serde_json::json!({"op":"status","task":id}));
+        assert_eq!(state["status"], "ok");
+        if state["tasks"][0]["state"] == "completed" {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(fs::read(job.destination).unwrap(), expected());
+}

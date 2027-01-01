@@ -38,3 +38,5 @@ ADR-013: local control protocol v1 candidate; remaining v0.4 work is user-privat
 ADR-014 candidate: private-stream framing; next executable composition and OS-authorized transport, process integration and secret lifecycle.
 
 ADR-015 candidate: Unix-domain socket transport; next Windows named pipe and standalone process composition with secure token lifecycle.
+
+ADR-016 candidate: portable executable via private inherited pipes. Next typed Rust SDK, process lifecycle and independent OS service/owner-only Windows named-pipe adapter.

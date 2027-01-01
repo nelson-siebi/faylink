@@ -57,3 +57,6 @@
 
 ## Unreleased — Unix control socket
 - User-private Unix domain socket adapter with owner/peer UID checks, restrictive permissions and no-clobber endpoint lifecycle.
+
+## Unreleased — portable control process
+- Executable --control-stdio mode for private parent-child IPC, trusted manifest and optional persistent queue.

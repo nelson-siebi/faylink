@@ -34,3 +34,5 @@ ADR-014: private duplex framing driver with length and deadline limits, integrat
 ADR-015 candidate: Unix-only PrivateUnixControl socket adapter and integration test. Caller supplies trusted existing private directory, random capability and session lifetime. Windows named pipe, executable and process integration next. Do not expose public network listener.
 
 ADR-013–015 combined 043bcf2 passed Linux and Windows compile, lint and tests (CI 53069401908), apart from rustfmt. Follow-up applies exact CI formatting. Verify corrected head and macOS results.
+
+ADR-016 candidate: --control-stdio is portable inherited-pipe child process, capability bootstrap and authorized TSV resolver. See CONTROL_API_V1.md. Parent sends 32 random bytes, then framing; EOF orderly shutdown. Windows named pipe and independent daemon remain open; next typed SDK supervising child.
