@@ -1,6 +1,9 @@
-"""Optional anonymous FTP / explicit FTPS transfer candidate."""
+"""Optional anonymous FTP / authenticated explicit FTPS transfer candidate."""
 import argparse
 import ftplib
+import getpass
+import sys
+import warnings
 import os
 import ssl
 import tempfile
@@ -18,7 +21,7 @@ def parse_source(url):
         raise ValueError("invalid URL")
     parsed = urlsplit(url)
     if parsed.scheme not in ("ftp", "ftps") or not parsed.hostname or parsed.username is not None or parsed.password is not None or "?" in url or "#" in url:
-        raise ValueError("only anonymous direct FTP or explicit FTPS")
+        raise ValueError("only direct FTP or explicit FTPS without URL credentials")
     path = unquote(parsed.path, errors="strict")
     if not path.startswith("/") or path.endswith("/") or any(ord(c) < 32 or ord(c) == 127 for c in path):
         raise ValueError("invalid remote file")
@@ -28,12 +31,29 @@ def parse_source(url):
     return parsed.scheme, parsed.hostname, port, path
 
 
-def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaintext=False, cancel=None):
+def validate_credentials(credentials):
+    if credentials is None:
+        return
+    if not isinstance(credentials, tuple) or len(credentials) != 2:
+        raise ValueError("invalid credentials")
+    for value in credentials:
+        if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 1024 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+            raise ValueError("invalid credentials")
+
+
+class FTPTransferError(OSError):
+    """Sanitized protocol failure; server response text is never exposed."""
+
+
+def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaintext=False, cancel=None, credentials=None):
     def check_cancel():
         if cancel is not None and cancel.is_set():
             raise InterruptedError("cancelled")
     check_cancel()
     scheme, host, port, source = parse_source(url)
+    validate_credentials(credentials)
+    if scheme != "ftps" and credentials is not None:
+        raise ValueError("credentials require FTPS")
     if scheme == "ftp" and not allow_plaintext:
         raise ValueError("plaintext requires explicit opt-in")
     output = validate_new_destination(output)
@@ -45,9 +65,11 @@ def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaint
     try:
         client.connect(host, port)
         check_cancel()
-        client.login("anonymous", "anonymous@invalid")
+        client.login(*(credentials or ("anonymous", "anonymous@invalid")))
+        check_cancel()
         if scheme == "ftps":
             client.prot_p()  # Require encrypted data; no fallback.
+        check_cancel()
         client.set_pasv(True)
         client.trust_server_pasv_ipv4_address = False
         with tempfile.TemporaryDirectory(prefix=".faylink-ftp-", dir=output.parent) as directory:
@@ -71,6 +93,10 @@ def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaint
             check_cancel()
             os.link(staged, output)
             return count
+    except InterruptedError:
+        raise
+    except ftplib.all_errors:
+        raise FTPTransferError("FTP transfer failed") from None
     finally:
         client.close()
 
@@ -82,10 +108,21 @@ def main():
     parser.add_argument("--max-bytes", type=int, default=MAX_BYTES)
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--allow-plaintext-ftp", action="store_true")
+    parser.add_argument("--authenticate", action="store_true", help="prompt privately for FTPS credentials in a terminal")
     args = parser.parse_args()
     try:
+        credentials = None
+        if args.authenticate:
+            if parse_source(args.source)[0] != "ftps" or not sys.stdin.isatty() or not sys.stderr.isatty():
+                raise ValueError("authenticated FTPS requires a private interactive terminal")
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                try:
+                    credentials = (getpass.getpass("FTPS user: "), getpass.getpass("FTPS password: "))
+                except getpass.GetPassWarning:
+                    raise ValueError("private terminal input unavailable") from None
         count = download_ftp(args.source, args.output, max_bytes=args.max_bytes, timeout=args.timeout,
-                             allow_plaintext=args.allow_plaintext_ftp)
+                             allow_plaintext=args.allow_plaintext_ftp, credentials=credentials)
         print("Bytes transferred:", count)
     except (OSError, ValueError, ftplib.Error):
         parser.exit(1, "FTP transfer refused or failed; verify authorization, URL, TLS and destination.\n")

@@ -430,7 +430,16 @@ class Desktop:
                                                        defaultextension=".ts" if kind == "hls" else ".mp4" if kind == "dash" else "")
             if not destination:
                 return
-            self.extra.start(kind, url, destination, allow_plaintext=plain)
+            credentials = None
+            if url.startswith("ftps://") and messagebox.askyesno("FTPS", "Le serveur exige-t-il une connexion authentifiée ? (identifiants non enregistrés)", parent=self.root):
+                username = simpledialog.askstring("FTPS", "Identifiant :", parent=self.root, show="*")
+                if username is None:
+                    return
+                password = simpledialog.askstring("FTPS", "Mot de passe :", parent=self.root, show="*")
+                if password is None:
+                    return
+                credentials = (username, password)
+            self.extra.start(kind, url, destination, allow_plaintext=plain, credentials=credentials)
             self.extra_status.configure(text="Média / FTP : transfert en cours (file indépendante)")
         except (OSError, ValueError):
             messagebox.showerror("Faylink", "Lien ou destination non pris en charge.", parent=self.root)

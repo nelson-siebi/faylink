@@ -26,3 +26,10 @@ with that boundary. OS ACL/reparse point race testing, dependency/security audit
 signed updates/installers, real browser acceptance and credential vault support
 are required before a production release. Tests use only synthetic local files
 and controlled loopback HTTP.
+
+ADR-045: optional explicit FTPS authentication accepts credentials through masked
+local UI/interactive terminal input only, never URL userinfo, command-line
+secrets, or a persistent catalog. TLS certificate and hostname verification and
+encrypted data channels are required; plaintext FTP remains anonymous opt-in.
+Server error messages are not surfaced. Process memory (including OS swap and
+crash dump exposure) is not a secure vault; no memory erasure guarantee.

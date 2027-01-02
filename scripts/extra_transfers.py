@@ -6,7 +6,7 @@ from pathlib import Path
 from local_catalog import validate_url, validate_new_destination
 from media_hls import download_hls
 from media_dash import download_dash
-from protocol_ftp import download_ftp, parse_source
+from protocol_ftp import download_ftp, parse_source, validate_credentials
 
 
 class ExtraTransfers:
@@ -16,13 +16,18 @@ class ExtraTransfers:
         self.cancel_event = threading.Event()
         self.active = False
 
-    def start(self, kind, url, output, *, allow_plaintext=False):
+    def start(self, kind, url, output, *, allow_plaintext=False, credentials=None):
         if self.active:
             raise ValueError("one extra transfer at a time")
+        validate_credentials(credentials)
+        if credentials is not None and kind != "ftp":
+            raise ValueError("credentials only supported for FTPS")
         if kind in ("hls", "dash"):
             validate_url(url)
         elif kind == "ftp":
             scheme, *_ = parse_source(url)
+            if credentials is not None and scheme != "ftps":
+                raise ValueError("credentials require FTPS")
             if scheme == "ftp" and not allow_plaintext:
                 raise ValueError("plaintext opt-in required")
         else:
@@ -34,16 +39,16 @@ class ExtraTransfers:
             raise ValueError("choose a .mp4 destination")
         self.cancel_event.clear()
         self.active = True
-        threading.Thread(target=self._run, args=(kind, url, output, allow_plaintext), daemon=True).start()
+        threading.Thread(target=self._run, args=(kind, url, output, allow_plaintext, credentials), daemon=True).start()
 
-    def _run(self, kind, url, output, allow_plaintext):
+    def _run(self, kind, url, output, allow_plaintext, credentials):
         try:
             if kind == "hls":
                 count = download_hls(self.engine, url, output, max_tasks=2, cancel=self.cancel_event)
             elif kind == "dash":
                 count = download_dash(self.engine, url, output, cancel=self.cancel_event)
             else:
-                count = download_ftp(url, output, allow_plaintext=allow_plaintext, cancel=self.cancel_event)
+                count = download_ftp(url, output, allow_plaintext=allow_plaintext, cancel=self.cancel_event, credentials=credentials)
             result = ("completed", count)
         except InterruptedError:
             result = ("cancelled", 0)

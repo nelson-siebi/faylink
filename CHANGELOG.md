@@ -141,3 +141,6 @@
 
 ### Beta preparation
 - Masked private HTTPS URL entry, common optional-protocol destination checks, actual FTP loopback exact bytes and interruption fixture; beta acceptance checklist with verified baseline artifacts.
+
+### Authenticated FTPS
+- Add masked one-attempt credentials to desktop and interactive CLI, refuse plaintext and sanitize protocol failures; real loopback TLS trust and exact-byte fixture.

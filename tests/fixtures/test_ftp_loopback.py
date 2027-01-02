@@ -1,5 +1,4 @@
 """Real loopback-only FTP protocol fixture; synthetic data, no external server."""
-import ftplib
 import socket
 import socketserver
 import sys
@@ -10,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from protocol_ftp import download_ftp
+from protocol_ftp import download_ftp, FTPTransferError
 
 DATA = bytes(range(256)) * 64
 
@@ -67,7 +66,7 @@ class FTPRealTest(unittest.TestCase):
                 dest = Path(temp) / "file.bin"
                 self.assertEqual(download_ftp(base + "/file.bin", dest, allow_plaintext=True, timeout=10), len(DATA))
                 self.assertEqual(dest.read_bytes(), DATA)
-                with self.assertRaises(ftplib.error_temp):
+                with self.assertRaises(FTPTransferError):
                     download_ftp(base + "/broken.bin", Path(temp) / "broken.bin", allow_plaintext=True, timeout=10)
                 self.assertEqual(list(Path(temp).iterdir()), [dest])
             finally:

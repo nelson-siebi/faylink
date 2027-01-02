@@ -1,3 +1,4 @@
+import ftplib
 import sys
 import tempfile
 import unittest
@@ -6,7 +7,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from protocol_ftp import parse_source, download_ftp
+from protocol_ftp import parse_source, download_ftp, FTPTransferError
 
 
 class FTPTest(unittest.TestCase):
@@ -15,6 +16,28 @@ class FTPTest(unittest.TestCase):
         for url in ("ftp://user:pass@example.org/a", "ftp://example.org/a%0d%0aDELE%20a", "ftp://example.org/a?token=1", "ftp://example.org/", "https://example.org/a"):
             with self.assertRaises(ValueError):
                 parse_source(url)
+
+    @patch("protocol_ftp.ftplib.FTP_TLS")
+    def test_authentication_and_redaction(self, factory):
+        client = factory.return_value
+        client.retrbinary.side_effect = lambda command, receive, **kwargs: receive(b"data")
+        with tempfile.TemporaryDirectory() as directory:
+            dest = Path(directory) / "result"
+            credentials = ("fixture-user", "fixture-password")
+            with self.assertRaises(ValueError):
+                download_ftp("ftp://example.org/a", dest, credentials=credentials, allow_plaintext=True)
+            factory.assert_not_called()
+            for bad in (("x\r\n", "y"), ("x", ""), ("x", "z"*1025)):
+                with self.assertRaises(ValueError):
+                    download_ftp("ftps://example.org/a", dest, credentials=bad)
+            self.assertEqual(download_ftp("ftps://example.org/a", dest, credentials=credentials), 4)
+            self.assertEqual(dest.read_bytes(), b"data")
+            client.login.assert_called_once_with(*credentials)
+            client.login.side_effect = ftplib.error_perm("530 fixture-password")
+            with self.assertRaises(FTPTransferError) as error:
+                download_ftp("ftps://example.org/a", dest.with_name("failed"), credentials=credentials)
+            self.assertNotIn("fixture-password", str(error.exception))
+            self.assertFalse(dest.with_name("failed").exists())
 
     @patch("protocol_ftp.ftplib.FTP_TLS")
     def test_tls_transfer_and_limits(self, factory):
