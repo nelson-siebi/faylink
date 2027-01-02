@@ -162,3 +162,6 @@
 
 ### Private HTTPS Bearer
 - Add one-shot native HTTPS authentication via private stdin, masked desktop entry, metadata-only history and migration; no persistent credential vault or restart resume.
+
+### Unified desktop task view
+- Show HTTP and optional protocol records together, preserving protocol-specific controls and safely routing retry/cancel.

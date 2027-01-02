@@ -69,3 +69,10 @@ left running is interrupted, never marked complete from output existence.
 Relancer asks for the authorized source/credentials again and starts a new
 attempt from zero at the original destination, refusing existing files.
 This does not yet unify the Rust scheduler or provide partial-media resume.
+
+ADR-052 presents optional protocol records in the main task table along with
+HTTP tasks, with common search/status filters and appropriate retry/cancel
+actions. Optional tasks do not support HTTP pause/priority/forget and their
+identifiers never reach HTTP control messages. The single optional worker lane
+is still independent of the Rust HTTP scheduler; no shared rate/worker quota
+is implied. The separate history dialog remains available.

@@ -69,6 +69,7 @@ class Desktop:
         self.closing = False
         self.fresh = False
         self.rows = {}
+        self.extra_rows = {}
         self.native_notices = NativeNotices()
         self.extra = ExtraTransfers(args.engine, Path(args.queue_state).resolve() / "optional")
         self.notify_enabled = tk.BooleanVar(value=False)
@@ -234,7 +235,7 @@ class Desktop:
             state, count = result
             labels = {"completed": f"Terminé · {human_bytes(count)}", "failed": "Échec · vérifier le lien et la destination", "cancelled": "Annulé"}
             self.extra_status.configure(text="Média / FTP : " + labels[state] + (" · historique indisponible" if self.extra.journal_error else ""))
-            self.controls()
+            self.draw_rows()
         elif self.extra.active and not self.extra.cancel_event.is_set():
             stage, done, total = self.extra.snapshot()
             labels = {"connect": "Connexion…", "manifest": "Lecture du manifeste…",
@@ -286,7 +287,7 @@ class Desktop:
     def refresh(self):
         self.poll_pending = False
         if not getattr(self, "dialog_open", False):
-            self.send({"op": "refresh", "task": self.selected})
+            self.send({"op": "refresh", "task": self.selected if self.selected in self.rows else None})
 
     def render(self, view):
         self.fresh = bool(view.get("fresh"))
@@ -313,9 +314,18 @@ class Desktop:
         rows = {key: row for key, row in self.rows.items()
                 if (group is None or row["state"] in group)
                 and query in self.names.get(key, key).casefold()}
-        self.summary.configure(text=f"{len(self.rows)} tâches · {sum(r['state'] in active for r in self.rows.values())} actives")
+        try:
+            self.extra_rows = {f"extra:{row['id']}": row for row in self.extra.history()}
+        except ValueError:
+            self.extra_rows = {}
+        optional_states = {"running": "Running", "completed": "Completed", "failed": "Failed",
+                           "cancelled": "Cancelled", "interrupted": "NeedsReview"}
+        optional = {key: row for key, row in self.extra_rows.items()
+                    if (group is None or optional_states.get(row["state"], "NeedsReview") in group)
+                    and query in Path(row["destination"]).name.casefold()}
+        self.summary.configure(text=f"{len(self.rows)+len(self.extra_rows)} tâches · {sum(r['state'] in active for r in self.rows.values())+sum(r['state']=='running' for r in self.extra_rows.values())} actives")
         for key in self.tree.get_children():
-            if key not in rows:
+            if key not in rows and key not in optional:
                 self.tree.delete(key)
         for key, row in rows.items():
             progress = row.get("progress") or {}
@@ -333,12 +343,35 @@ class Desktop:
                 self.tree.item(key, values=values)
             else:
                 self.tree.insert("", "end", iid=key, values=values)
-        if self.selected not in rows:
+        for key, row in optional.items():
+            state = row["state"]
+            percent = "100%" if state == "completed" else "—"
+            count = row["bytes"] if state == "completed" else None
+            if state == "running" and row["id"] == self.extra.attempt:
+                stage, done, total = self.extra.snapshot()
+                if stage == "parts":
+                    percent = f"{done}/{total} fragments"
+                elif stage in ("receive", "assemble"):
+                    count = done
+            values = (f"{Path(row['destination']).name} · {row['kind'].upper()}",
+                      "Interrompu" if state == "interrupted" else STATES.get(optional_states.get(state), "À vérifier"),
+                      "—", percent, human_bytes(count), "—", "—")
+            if self.tree.exists(key):
+                self.tree.item(key, values=values)
+            else:
+                self.tree.insert("", "end", iid=key, values=values)
+        if self.selected not in rows and self.selected not in optional:
             self.selected = None
         self.show_detail()
         self.controls()
 
     def show_detail(self):
+        extra = self.extra_rows.get(self.selected)
+        if extra:
+            self.progress["value"] = 100 if extra["state"] == "completed" else 0
+            self.detail.configure(text=f"{Path(extra['destination']).name} · {extra['kind'].upper()}")
+            self.durable.configure(text="Historique local · revalidation de la source requise" if extra["state"] in RETRYABLE else "Transfert facultatif")
+            return
         row = self.rows.get(self.selected, {})
         p = row.get("progress") or {}
         if not p:
@@ -370,8 +403,14 @@ class Desktop:
         self.extra_history_button.configure(state="normal" if not self.closing and not self.extra.journal_error else "disabled")
         self.extra_cancel.configure(state="normal" if self.extra.active and not self.extra.cancel_event.is_set() else "disabled")
         self.browser.configure(state="normal" if enabled and self.browser_enabled else "disabled")
+        extra = self.extra_rows.get(self.selected)
         for op, button in self.buttons.items():
-            button.configure(state="normal" if enabled and actions.get(op) else "disabled")
+            permitted = enabled and actions.get(op)
+            if extra is not None:
+                permitted = not self.closing and ((op == "resume" and extra["state"] in RETRYABLE
+                             and not self.extra.active and not self.extra.journal_error)
+                             or (op == "cancel" and self.extra.active and not self.extra.cancel_event.is_set() and extra["id"] == self.extra.attempt))
+            button.configure(state="normal" if permitted else "disabled")
         self.priority.configure(state="readonly" if enabled and actions.get("reprioritize") else "disabled")
 
     def review_browser(self):
@@ -575,14 +614,21 @@ class Desktop:
                 self.send({"op": "submit", "task": task})
 
     def action(self, op):
-        if self.selected:
+        extra = self.extra_rows.get(self.selected)
+        if extra is not None:
+            if op == "cancel" and self.extra.active and extra["id"] == self.extra.attempt:
+                self.cancel_extra()
+            elif op == "resume" and extra["state"] in RETRYABLE and not self.extra.active:
+                self.extra_download(retry=extra)
+            return
+        if self.selected in self.rows:
             if op == "resume" and self.selected in self.session_keys:
                 self.session_command(self.selected, "resume_session")
             else:
                 self.send({"op": op, "task": self.selected})
 
     def set_priority(self, _event=None):
-        if self.selected and self.priority.current() >= 0:
+        if self.selected in self.rows and self.priority.current() >= 0:
             self.send({"op": "reprioritize", "task": self.selected,
                        "priority": ("low", "normal", "high")[self.priority.current()]})
 
