@@ -1672,3 +1672,29 @@ async fn paused_resume_refuses_existing_output() {
     service.shutdown().await.unwrap();
     worker.await.unwrap();
 }
+
+#[test]
+fn cli_resource_limit_refuses_oversized_and_unknown_outputs() {
+    let f = Fixture::start();
+    let root = tempdir().unwrap();
+    for (id, path, limit, success) in [
+        ("1", "/file", "4096", false),
+        ("2", "/unknown", "8192", false),
+        ("3", "/file", "8192", true),
+    ] {
+        let output = root.path().join(format!("{id}.bin"));
+        let status = Command::new(env!("CARGO_BIN_EXE_faylink"))
+            .args(["--max-resource-bytes", limit, id])
+            .arg(format!("{}{path}", f.base))
+            .arg(&output)
+            .arg(root.path().join(id))
+            .status()
+            .unwrap();
+        assert_eq!(status.success(), success);
+        if success {
+            assert_eq!(fs::read(output).unwrap(), expected());
+        } else {
+            assert!(!output.exists());
+        }
+    }
+}

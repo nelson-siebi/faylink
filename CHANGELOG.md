@@ -147,3 +147,6 @@
 
 ### Optional transfer progress
 - Display manifest, complete fragments, assembled bytes and FTP received bytes; bounded single snapshot, no estimated percent or ETA.
+
+### Media resource safety
+- Add optional strict HTTP size cap and apply it to each segment, with known-size-only acceptance and CLI integration fixtures; DASH initialization counts toward batch size.

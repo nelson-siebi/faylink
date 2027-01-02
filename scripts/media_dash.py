@@ -55,7 +55,7 @@ def parse_mpd(data, base, max_segments=MAX_SEGMENTS):
     if set(init.attrib) != {"sourceURL"} or len(init):
         raise ValueError("only complete initialization resource")
     segments = listing.findall(NS + "SegmentURL")
-    if not segments or len(segments) > max_segments:
+    if not segments or len(segments) > max_segments or len(segments) + 1 > MAX_SEGMENTS:
         raise ValueError("invalid segment count")
     if any(set(v.attrib) != {"media"} or len(v) for v in segments):
         raise ValueError("no external index or range")

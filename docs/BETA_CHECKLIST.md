@@ -1,9 +1,9 @@
 # Windows/Linux limited beta preparation
 
 ## Verified baseline
-Commit 69796506669462fe01a3db5b69b1ab110e0a5313, [CI run 53193405382](https://github.com/nelson-siebi/faylink/actions/runs/53193405382), passed both required OS runners. It was fast-forwarded to main. GitHub Actions artifacts for this exact baseline:
-- [Windows x64](https://github.com/nelson-siebi/faylink/actions/runs/53193405382/artifacts/18423915257)
-- [Linux x64](https://github.com/nelson-siebi/faylink/actions/runs/53193405382/artifacts/18422778055)
+Commit d3a9dd545436f7a917760969fc9346570591a890, [CI run 53195300526](https://github.com/nelson-siebi/faylink/actions/runs/53195300526), passed both required OS runners. It was fast-forwarded to main. GitHub Actions artifacts for this exact baseline:
+- [Windows x64](https://github.com/nelson-siebi/faylink/actions/runs/53195300526/artifacts/18423687186)
+- [Linux x64](https://github.com/nelson-siebi/faylink/actions/runs/53195300526/artifacts/18423303760)
 
 These are unsigned candidate archives, not a public stable release. Artifact expiry and GitHub sign-in may apply. Download the appropriate archive and checksum from the exact CI run; verify SHA-256 and follow INSTALL_CANDIDATE.md. Use only a disposable profile and synthetic/authorized test files. Do not grant elevation or bypass OS trust warnings.
 

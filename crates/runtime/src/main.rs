@@ -9,7 +9,7 @@ use faylink_runtime::{
 use std::{collections::HashMap, env, fs, io::Read, path::PathBuf, process::ExitCode, sync::Arc};
 
 const USAGE: &str =
-    "Usage: faylink [--no-retry] [--fixed-workers] [--config FILE] [--checkpoint-bytes N] [--rate-limit BYTES_PER_SEC] <task-id-hex> <url> <destination> <workspace> [expected-sha256]\n\
+    "Usage: faylink [--no-retry] [--fixed-workers] [--config FILE] [--checkpoint-bytes N] [--rate-limit BYTES_PER_SEC] [--max-resource-bytes N] <task-id-hex> <url> <destination> <workspace> [expected-sha256]\n\
      Batch: faylink [options] [--max-tasks N] [--queue-state DIR] [--retry-failed] --batch <TSV-file>\n\
      Control child: faylink [options] [--max-tasks N] [--queue-state DIR] --control-stdio <TSV-file>\n\
      TSV: task-id, URL, destination, workspace, optional SHA-256 and optional priority (low/normal/high), separated by tabs.\n\
@@ -70,6 +70,7 @@ struct Options {
     checkpoint: usize,
     max_tasks: Option<u32>,
     rate: Option<u64>,
+    max_resource_bytes: Option<u64>,
     queue_state: Option<PathBuf>,
     retry_failed: bool,
 }
@@ -82,6 +83,7 @@ fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
         checkpoint: 256 * 1024,
         max_tasks: None,
         rate: None,
+        max_resource_bytes: None,
         queue_state: None,
         retry_failed: false,
     };
@@ -101,7 +103,7 @@ fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
             }
             Some(
                 "--config" | "--checkpoint-bytes" | "--max-tasks" | "--rate-limit"
-                | "--queue-state",
+                | "--queue-state" | "--max-resource-bytes",
             ) => {
                 let key = args.remove(0);
                 if args.is_empty() {
@@ -119,6 +121,10 @@ fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
                     }
                     "--rate-limit" => {
                         result.rate = Some(value.parse().map_err(|_| "Invalid rate limit")?);
+                    }
+                    "--max-resource-bytes" => {
+                        result.max_resource_bytes =
+                            Some(value.parse().map_err(|_| "Invalid resource limit")?);
                     }
                     "--queue-state" => {
                         result.queue_state = Some(PathBuf::from(value));
@@ -273,8 +279,13 @@ async fn run() -> Result<(), &'static str> {
         return Ok(());
     }
     let options = options(&mut args)?;
-    let adapter =
+    let mut adapter =
         HttpAdapter::new(HttpPolicy::default()).map_err(|_| "HTTP initialization failed")?;
+    if let Some(limit) = options.max_resource_bytes {
+        adapter = adapter
+            .with_representation_limit(limit)
+            .map_err(|_| "Invalid resource limit")?;
+    }
     let mut runtime = Runtime::new(Arc::new(adapter), options.config)
         .with_retry_policy(options.retry)
         .with_adaptive(options.adaptive)

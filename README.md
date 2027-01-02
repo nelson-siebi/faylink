@@ -120,3 +120,5 @@ may be on the `v0.5-desktop-seed` branch pending CI; the main branch only advanc
 to a verified checkpoint. These are unsigned candidates, not production releases.
 
 See [Windows/Linux limited beta checklist](docs/BETA_CHECKLIST.md) for the verified candidate artifacts and remaining release gates.
+
+Optional CLI policy: `--max-resource-bytes N` refuses unknown or larger representation sizes before body transfer. Ordinary HTTP downloads retain existing defaults. Media uses a conservative per-resource allocation; this is not a total disk or network quota.

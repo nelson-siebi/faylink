@@ -131,6 +131,10 @@ def assemble_ts(parts, target, max_output=MAX_OUTPUT, *, cancel=None, progress=N
 
 def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None, progress=None):
     """Download ordered resources with the existing engine; caller owns staging."""
+    if not 1 <= len(segments) <= MAX_SEGMENTS:
+        raise ValueError("invalid batch count")
+    # Conservative per-resource bound: aggregate declared payload cannot exceed MAX_OUTPUT.
+    limit = MAX_OUTPUT // len(segments)
     parts = [root / f"{i:06d}.part" for i in range(len(segments))]
     rows = []
     for i, (source, part) in enumerate(zip(segments, parts), 1):
@@ -141,7 +145,7 @@ def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None, prog
     manifest = root / "segments.tsv"
     manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
     check_cancel(cancel)
-    command = [str(engine), "--max-tasks", str(max_tasks), "--batch", str(manifest)]
+    command = [str(engine), "--max-tasks", str(max_tasks), "--max-resource-bytes", str(limit), "--batch", str(manifest)]
     deadline = time.monotonic() + timeout
     next_report = 0.0
     if progress:

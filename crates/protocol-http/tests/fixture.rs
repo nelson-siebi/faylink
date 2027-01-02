@@ -274,3 +274,46 @@ async fn cancellation_and_idle_timeout_are_errors() {
         Err(DownloadError::Cancelled)
     ));
 }
+
+#[tokio::test]
+async fn representation_limit_checks_probe_and_open_for_known_and_unknown_sizes() {
+    let fixture = Fixture::start();
+    let cancel = Cancellation::default();
+    let limited = adapter().with_representation_limit(4096).unwrap();
+    for path in ["/file", "/no-range", "/unknown"] {
+        let source = fixture.source(path);
+        assert!(matches!(
+            limited.probe(&source, &cancel).await,
+            Err(DownloadError::InvalidResponse)
+        ));
+    }
+    for path in ["/no-range", "/unknown"] {
+        let source = fixture.source(path);
+        let request = TransferRequest {
+            source: &source,
+            range: None,
+            expected_validator: None,
+        };
+        assert_eq!(
+            open_error(limited.open(request, &cancel).await),
+            DownloadError::InvalidResponse
+        );
+    }
+    let source = fixture.source("/file");
+    let full = adapter().probe(&source, &cancel).await.unwrap();
+    let request = TransferRequest {
+        source: &source,
+        range: Some(SegmentRange::new(0, 1024).unwrap()),
+        expected_validator: full.strong_validator.as_deref(),
+    };
+    assert_eq!(
+        open_error(limited.open(request, &cancel).await),
+        DownloadError::InvalidResponse
+    );
+    let accepted = adapter().with_representation_limit(8192).unwrap();
+    assert_eq!(
+        accepted.probe(&source, &cancel).await.unwrap().byte_len,
+        Some(8192)
+    );
+    assert!(adapter().with_representation_limit(0).is_err());
+}

@@ -36,6 +36,7 @@ impl Default for HttpPolicy {
 
 pub struct HttpAdapter {
     client: Client,
+    representation_limit: Option<u64>,
 }
 
 impl HttpAdapter {
@@ -51,7 +52,30 @@ impl HttpAdapter {
             .read_timeout(policy.idle_timeout)
             .build()
             .map_err(|_| DownloadError::InvalidResponse)?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            representation_limit: None,
+        })
+    }
+
+    /// Optional strict per-resource bound. Unknown representation sizes are
+    /// rejected rather than relying on a late assembly or disk check.
+    pub fn with_representation_limit(mut self, bytes: u64) -> Result<Self, DownloadError> {
+        if bytes == 0 {
+            return Err(DownloadError::InvalidResponse);
+        }
+        self.representation_limit = Some(bytes);
+        Ok(self)
+    }
+
+    fn check_size(&self, size: Option<u64>) -> Result<(), DownloadError> {
+        if self
+            .representation_limit
+            .is_some_and(|max| size.is_none_or(|value| value > max))
+        {
+            return Err(DownloadError::InvalidResponse);
+        }
+        Ok(())
     }
 
     async fn send(
@@ -88,6 +112,7 @@ impl HttpAdapter {
             StatusCode::PARTIAL_CONTENT => {
                 identity_encoding(response.headers())?;
                 let (start, end, total) = content_range(response.headers())?;
+                self.check_size(Some(total))?;
                 if start != 0
                     || end != 0
                     || content_length(response.headers())?.is_some_and(|n| n != 1)
@@ -115,6 +140,7 @@ impl HttpAdapter {
                     return Err(DownloadError::InvalidResponse);
                 }
                 let size = content_length(response.headers())?;
+                self.check_size(size)?;
                 let validator =
                     strong_etag(response.headers())?.map(|tag| identity_token(&url, size, tag));
                 // A fresh sequential request must begin at offset zero; never reuse this body.
@@ -165,6 +191,7 @@ impl HttpAdapter {
             (Some(range), StatusCode::PARTIAL_CONTENT) => {
                 identity_encoding(response.headers())?;
                 let (start, end, total) = content_range(response.headers())?;
+                self.check_size(Some(total))?;
                 if (start, end) != range.http_bounds()
                     || content_length(response.headers())?.is_some_and(|n| n != range.byte_len())
                 {
@@ -183,6 +210,7 @@ impl HttpAdapter {
                 // The caller must explicitly re-probe and choose a new sequential transfer.
                 let tag = strong_etag(response.headers())?;
                 let size = content_length(response.headers())?;
+                self.check_size(size)?;
                 if tag.map(|t| identity_token(&url, size, t)).as_deref()
                     != request.expected_validator
                 {
@@ -199,6 +227,7 @@ impl HttpAdapter {
                     return Err(DownloadError::InvalidResponse);
                 }
                 let size = content_length(response.headers())?;
+                self.check_size(size)?;
                 if let Some(expected) = request.expected_validator {
                     let tag =
                         strong_etag(response.headers())?.ok_or(DownloadError::SourceChanged)?;
