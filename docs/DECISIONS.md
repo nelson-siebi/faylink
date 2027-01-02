@@ -129,3 +129,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-047: opt-in HTTP representation cap in adapter, validated at probe and open; media batch derives strict per-resource bounds, unknown lengths refused.
 
 - ADR-048: persistent optional-protocol attempt history with exclusive SQLite ownership, interrupted state recovery and explicit reauthorization; no secret persistence, no byte-resume claim.
+
+- ADR-049: verify concurrent download integrity and observable foreground latency under bounded configured load, archive raw reports without performance claims.

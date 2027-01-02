@@ -56,3 +56,20 @@ peak workers; output SHA-256 matched the expected digest. Raw results:
 [8 MiB comparison](results/ci-53057749603.json). The job failed the separate
 format check, not the stress or runtime tests. This is a local synthetic
 correctness and recovery result, not a WAN or IDM comparison.
+
+## Concurrent load and foreground latency (ADR-049)
+
+```sh
+python benchmarks/multi_transfer.py --faylink target/release/faylink --tasks 10 --size-mib 2 --parallel 3 --rate-mib 4 --output target/benchmark-concurrent.json
+```
+
+The synthetic server runs on loopback, exposes distinct deterministic resources,
+checks all ten output SHA-256 digests, measures wall time/payload throughput,
+peak simultaneous HTTP requests, baseline and competing foreground request
+latency (nearest-rank percentiles), and ping errors. GNU time records client
+peak RSS/CPU where available. Request counts include probes and are not task
+counts, the configured payload rate is not a wire-byte rate, and latency is not
+a WAN or browser performance result. CI uploads the JSON separately. A local
+harness smoke test using a synthetic client verifies the reporting path; real
+engine measurements require the hosted release binary. Do not compare its
+synthetic client result with Faylink or IDM.

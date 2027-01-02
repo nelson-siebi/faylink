@@ -130,3 +130,5 @@ ADR-047 candidate: opt-in strict HTTP representation size limit checks both prob
 Validation checkpoint: 7a6eb48 failed only rustfmt; exact CI formatting applied. Main promotion not performed.
 
 ADR-048 candidate: local SQLite attempt history for HLS/DASH/FTP, bounded 128 records, exclusive per-profile owner, running attempts become interrupted at restart, no inference from output existence. Desktop history and explicit retry with fresh source/credentials; no URL or secret persisted. Retry starts from zero; native common scheduler and validated partial media reuse still deferred. Local journal/secret/exclusive lock tests pass; hosted GUI/packaging pending.
+
+ADR-049: reproducible ten-file concurrent release benchmark with configured payload rate, SHA-256 exactness, foreground loopback latency, HTTP request peak and optional GNU time CPU/RSS metrics. Local harness smoke with synthetic client passes; real release measurement pending CI. No WAN or IDM ranking.

@@ -153,3 +153,6 @@
 
 ### Optional transfer history
 - Persist bounded metadata-only attempt history; detect interruption after restart and offer explicit retry with a fresh source. Preserve existing outputs and do not infer completion from file presence.
+
+### Concurrent performance validation
+- Add configurable multi-file loopback benchmark with hash verification, foreground latency, HTTP concurrency and optional client RSS/CPU; CI publishes raw JSON.

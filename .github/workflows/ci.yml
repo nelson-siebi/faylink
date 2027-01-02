@@ -97,6 +97,18 @@ jobs:
         if: "runner.os == 'Linux' && !cancelled()"
         timeout-minutes: 12
         run: python benchmarks/stress.py --faylink target/release/faylink --size-mib 2048
+      - name: Concurrent transfer and foreground latency benchmark
+        if: "runner.os == 'Linux' && !cancelled()"
+        timeout-minutes: 5
+        run: python benchmarks/multi_transfer.py --faylink target/release/faylink --output target/benchmark-concurrent.json
+      - name: Upload concurrent benchmark report
+        if: "runner.os == 'Linux' && !cancelled()"
+        uses: actions/upload-artifact@v4
+        with:
+          name: concurrent-benchmark-${{ github.sha }}
+          path: target/benchmark-concurrent.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Build native candidate (Windows)
         if: "runner.os != 'Linux' && success()"
         run: cargo +stable build --release --locked -p faylink-runtime --bin faylink
