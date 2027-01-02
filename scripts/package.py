@@ -75,6 +75,7 @@ def package(binary, output, commit, *, system=None, machine=None, desktop_bridge
             shutil.copyfile(ROOT / "scripts" / "desktop.py", staging / "desktop.py")
             shutil.copyfile(ROOT / "scripts" / "local_catalog.py", staging / "local_catalog.py")
             shutil.copyfile(ROOT / "scripts" / "media_hls.py", staging / "media_hls.py")
+            shutil.copyfile(ROOT / "scripts" / "media_resume.py", staging / "media_resume.py")
             shutil.copyfile(ROOT / "scripts" / "media_dash.py", staging / "media_dash.py")
             shutil.copyfile(ROOT / "scripts" / "extra_transfers.py", staging / "extra_transfers.py")
             shutil.copyfile(ROOT / "scripts" / "extra_journal.py", staging / "extra_journal.py")

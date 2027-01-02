@@ -42,7 +42,9 @@ jobs:
         timeout-minutes: 2
         env:
           FAYLINK_TEST_MEDIA_HLS: "1"
-        run: python tests/fixtures/test_media_hls.py -v
+        run: |
+          python tests/fixtures/test_media_hls.py -v
+          python tests/fixtures/test_media_resume.py -v
       - name: Clear DASH real engine assembly
         if: "!cancelled()"
         timeout-minutes: 2

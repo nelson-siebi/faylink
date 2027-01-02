@@ -13,3 +13,15 @@ Optional single-track static DASH MPD with explicit Representation-level Segment
 python scripts/media_dash.py URL result.mp4 --engine /path/to/faylink
 ```
 The separate optional desktop lane accepts .mpd links and .mp4 destinations. Same staging/output and representation bounds as HLS. The initialization resource counts toward the 1024-resource cap.
+
+ADR-050: optional verified resume via `--resume-digests PATH` or desktop
+prompt. Provide one trusted SHA-256 hex digest per resource, in manifest order
+(DASH initialization first). No automatic trust of an old cache. The output
+sibling directory `.faylink-media-resume-*` binds exact source, resource order,
+destination and digests, with exclusive ownership. Completed parts are verified
+before reuse; missing parts use the Rust engine and expected digest, preserving
+its checkpoints. Unknown/tampered cached bytes are refused. Without a trusted
+digest list the existing fresh-download behavior applies. The cache is retained
+after failure or success; close Faylink before manually removing its dedicated
+cache directory if no longer needed. Temporary TSV has only authorized
+non-query URLs and is removed on normal exit, but a crash may leave it behind.

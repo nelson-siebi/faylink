@@ -28,11 +28,13 @@ class ExtraTransfers:
             except (OSError, sqlite3.Error):
                 self.journal_error = True
 
-    def start(self, kind, url, output, *, allow_plaintext=False, credentials=None):
+    def start(self, kind, url, output, *, allow_plaintext=False, credentials=None, digest_file=None):
         if self.active:
             raise ValueError("one extra transfer at a time")
         if self.journal_error:
             raise ValueError("optional transfer journal unavailable")
+        if digest_file is not None and kind not in ("hls", "dash"):
+            raise ValueError("digests only supported for media")
         validate_credentials(credentials)
         if credentials is not None and kind != "ftp":
             raise ValueError("credentials only supported for FTPS")
@@ -61,18 +63,18 @@ class ExtraTransfers:
         self._report("connect", 0, None)
         self.active = True
         try:
-            threading.Thread(target=self._run, args=(kind, url, output, allow_plaintext, credentials), daemon=True).start()
+            threading.Thread(target=self._run, args=(kind, url, output, allow_plaintext, credentials, digest_file), daemon=True).start()
         except RuntimeError:
             self.active = False
             self._record_result(("failed", 0))
             raise ValueError("cannot start transfer") from None
 
-    def _run(self, kind, url, output, allow_plaintext, credentials):
+    def _run(self, kind, url, output, allow_plaintext, credentials, digest_file):
         try:
             if kind == "hls":
-                count = download_hls(self.engine, url, output, max_tasks=2, cancel=self.cancel_event, progress=self._report)
+                count = download_hls(self.engine, url, output, max_tasks=2, cancel=self.cancel_event, progress=self._report, digest_file=digest_file)
             elif kind == "dash":
-                count = download_dash(self.engine, url, output, cancel=self.cancel_event, progress=self._report)
+                count = download_dash(self.engine, url, output, cancel=self.cancel_event, progress=self._report, digest_file=digest_file)
             else:
                 count = download_ftp(url, output, allow_plaintext=allow_plaintext, cancel=self.cancel_event, credentials=credentials, progress=self._report)
             result = ("completed", count)

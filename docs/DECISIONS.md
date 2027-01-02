@@ -131,3 +131,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-048: persistent optional-protocol attempt history with exclusive SQLite ownership, interrupted state recovery and explicit reauthorization; no secret persistence, no byte-resume claim.
 
 - ADR-049: verify concurrent download integrity and observable foreground latency under bounded configured load, archive raw reports without performance claims.
+
+- ADR-050: checksum-bound optional media resume, no unverifiable cached reuse, opt-in staging and exact identity.

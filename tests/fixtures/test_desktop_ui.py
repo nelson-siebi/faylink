@@ -94,7 +94,8 @@ class DesktopUITest(unittest.TestCase):
                     from http_server import HLS_A, HLS_B
                     video = folder / "video.ts"
                     with patch("desktop.simpledialog.askstring", return_value=base + "/hls/index.m3u8"), \
-                         patch("desktop.filedialog.asksaveasfilename", return_value=str(video)):
+                         patch("desktop.filedialog.asksaveasfilename", return_value=str(video)), \
+                         patch("desktop.messagebox.askyesno", return_value=False):
                         app.extra_download()
                     until(lambda: not app.extra.active)
                     self.assertEqual(video.read_bytes(), HLS_A + HLS_B)

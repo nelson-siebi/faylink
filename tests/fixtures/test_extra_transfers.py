@@ -23,7 +23,7 @@ class ExtraTransfersTest(unittest.TestCase):
 
     @patch("extra_transfers.download_hls")
     def test_bounded_cancel_and_reuse(self, hls):
-        def task(engine, url, dest, *, max_tasks, cancel, progress):
+        def task(engine, url, dest, *, max_tasks, cancel, progress, digest_file):
             self.assertEqual(max_tasks, 2)
             progress("parts", 1, 2)
             if cancel.wait(2):

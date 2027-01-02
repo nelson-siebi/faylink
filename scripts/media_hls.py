@@ -11,6 +11,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 from local_catalog import validate_url, validate_new_destination
 from native_notices import child_environment
+from media_resume import media_workspace, verify_part
 
 
 def check_cancel(cancel):
@@ -129,7 +130,7 @@ def assemble_ts(parts, target, max_output=MAX_OUTPUT, *, cancel=None, progress=N
     return total
 
 
-def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None, progress=None):
+def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None, progress=None, digests=None):
     """Download ordered resources with the existing engine; caller owns staging."""
     if not 1 <= len(segments) <= MAX_SEGMENTS:
         raise ValueError("invalid batch count")
@@ -138,43 +139,63 @@ def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None, prog
     parts = [root / f"{i:06d}.part" for i in range(len(segments))]
     rows = []
     for i, (source, part) in enumerate(zip(segments, parts), 1):
+        check_cancel(cancel)
+        if digests is not None and (part.exists() or part.is_symlink()):
+            verify_part(part, digests[i - 1], limit)
+            continue
         fields = [f"{i:x}", source, str(part), str(root / "workspaces")]
+        if digests is not None:
+            fields.append(digests[i - 1])
         if any(any(ord(ch) < 32 for ch in field) for field in fields):
             raise ValueError("invalid manifest field")
         rows.append("\t".join(fields))
-    manifest = root / "segments.tsv"
+    if not rows:
+        if progress:
+            progress("parts", len(parts), len(parts))
+        return parts
+    # Manifest is temporary, even when fragment checkpoints persist.
+    manifest_file = tempfile.NamedTemporaryFile(prefix="faylink-segments-", suffix=".tsv", dir=root, delete=False)
+    manifest = Path(manifest_file.name)
+    manifest_file.close()
     manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
-    check_cancel(cancel)
-    command = [str(engine), "--max-tasks", str(max_tasks), "--max-resource-bytes", str(limit), "--batch", str(manifest)]
-    deadline = time.monotonic() + timeout
-    next_report = 0.0
-    if progress:
-        progress("parts", 0, len(parts))
-    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL, env=child_environment(),
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
-        try:
-            while process.poll() is None:
-                check_cancel(cancel)
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("batch deadline")
-                if progress and time.monotonic() >= next_report:
-                    progress("parts", sum(part.is_file() for part in parts), len(parts))
-                    next_report = time.monotonic() + 0.5
-                time.sleep(0.1)
-            if process.returncode:
-                raise subprocess.CalledProcessError(process.returncode, command[:1])
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-
+    try:
+        check_cancel(cancel)
+        command = [str(engine), "--max-tasks", str(max_tasks), "--max-resource-bytes", str(limit), "--batch", str(manifest)]
+        deadline = time.monotonic() + timeout
+        next_report = 0.0
+        if progress:
+            progress("parts", 0, len(parts))
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, env=child_environment(),
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+            try:
+                while process.poll() is None:
+                    check_cancel(cancel)
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("batch deadline")
+                    if progress and time.monotonic() >= next_report:
+                        progress("parts", sum(part.is_file() for part in parts), len(parts))
+                        next_report = time.monotonic() + 0.5
+                    time.sleep(0.1)
+                if process.returncode:
+                    raise subprocess.CalledProcessError(process.returncode, command[:1])
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+    
+    finally:
+        manifest.unlink(missing_ok=True)
+    if digests is not None:
+        for part, expected in zip(parts, digests):
+            check_cancel(cancel)
+            verify_part(part, expected, limit)
     if progress:
         progress("parts", sum(part.is_file() for part in parts), len(parts))
     return parts
 
 
-def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4, timeout=1800, cancel=None, progress=None):
+def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4, timeout=1800, cancel=None, progress=None, digest_file=None):
     engine, output = Path(engine).resolve(strict=True), validate_new_destination(output)
     if output.suffix.lower() != ".ts":
         raise ValueError("choose a new .ts destination")
@@ -183,17 +204,16 @@ def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4,
     if progress:
         progress("manifest", 0, None)
     segments = load_playlist(url, max_segments, cancel=cancel)
-    with tempfile.TemporaryDirectory(prefix=".faylink-hls-", dir=output.parent) as work:
-        root = Path(work)
-        parts = batch_fetch(engine, segments, root, max_tasks=max_tasks, timeout=timeout, cancel=cancel, progress=progress)
-        combined = root / "assembled.ts"
-        if progress:
-            progress("assemble", 0, None)
-        count = assemble_ts(parts, combined, cancel=cancel, progress=progress)
-        check_cancel(cancel)
-        # Same-volume hard link publishes only complete bytes, never replaces.
-        os.link(combined, output)
-        return count
+    with media_workspace(output, url, segments, digest_file) as (root, digests):
+        parts = batch_fetch(engine, segments, root, max_tasks=max_tasks, timeout=timeout, cancel=cancel, progress=progress, digests=digests)
+        with tempfile.TemporaryDirectory(prefix=".faylink-assembly-", dir=output.parent) as directory:
+            combined = Path(directory) / "assembled.ts"
+            if progress:
+                progress("assemble", 0, None)
+            count = assemble_ts(parts, combined, cancel=cancel, progress=progress)
+            check_cancel(cancel)
+            os.link(combined, output)
+            return count
 
 
 def main():
@@ -204,10 +224,11 @@ def main():
     parser.add_argument("--max-segments", type=int, default=MAX_SEGMENTS)
     parser.add_argument("--max-tasks", type=int, default=4)
     parser.add_argument("--timeout", type=int, default=1800)
+    parser.add_argument("--resume-digests", type=Path, help="trusted SHA-256 list in resource order; retains verified staging")
     args = parser.parse_args()
     try:
         print("Bytes assembled:", download_hls(args.engine, args.playlist, args.output,
-                                               max_segments=args.max_segments, max_tasks=args.max_tasks, timeout=args.timeout))
+                                               max_segments=args.max_segments, max_tasks=args.max_tasks, timeout=args.timeout, digest_file=args.resume_digests))
     except (OSError, ValueError, subprocess.SubprocessError):
         parser.exit(1, "HLS transfer refused or failed; verify authorization, clear VOD format, destination and engine.\n")
 

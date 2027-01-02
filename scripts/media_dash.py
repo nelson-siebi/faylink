@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
+from media_resume import media_workspace
 from local_catalog import validate_new_destination
 from media_hls import (MAX_PLAYLIST, MAX_SEGMENTS, MAX_OUTPUT, NoRedirect,
                        origin, check_cancel, batch_fetch)
@@ -143,7 +144,7 @@ def assemble_mp4(parts, target, *, max_output=MAX_OUTPUT, cancel=None, progress=
     return total
 
 
-def download_dash(engine, url, output, *, max_tasks=2, timeout=1800, cancel=None, progress=None):
+def download_dash(engine, url, output, *, max_tasks=2, timeout=1800, cancel=None, progress=None, digest_file=None):
     engine, output = Path(engine).resolve(strict=True), validate_new_destination(output)
     if output.suffix.lower() != ".mp4":
         raise ValueError("choose a new .mp4 destination")
@@ -152,16 +153,16 @@ def download_dash(engine, url, output, *, max_tasks=2, timeout=1800, cancel=None
     if progress:
         progress("manifest", 0, None)
     urls = load_mpd(url, cancel)
-    with tempfile.TemporaryDirectory(prefix=".faylink-dash-", dir=output.parent) as directory:
-        root = Path(directory)
-        parts = batch_fetch(engine, urls, root, max_tasks=max_tasks, timeout=timeout, cancel=cancel, progress=progress)
-        target = root / "assembled.mp4"
-        if progress:
-            progress("assemble", 0, None)
-        count = assemble_mp4(parts, target, cancel=cancel, progress=progress)
-        check_cancel(cancel)
-        os.link(target, output)
-        return count
+    with media_workspace(output, url, urls, digest_file) as (root, digests):
+        parts = batch_fetch(engine, urls, root, max_tasks=max_tasks, timeout=timeout, cancel=cancel, progress=progress, digests=digests)
+        with tempfile.TemporaryDirectory(prefix=".faylink-assembly-", dir=output.parent) as directory:
+            target = Path(directory) / "assembled.mp4"
+            if progress:
+                progress("assemble", 0, None)
+            count = assemble_mp4(parts, target, cancel=cancel, progress=progress)
+            check_cancel(cancel)
+            os.link(target, output)
+            return count
 
 
 def main():
@@ -169,9 +170,10 @@ def main():
     parser.add_argument("manifest")
     parser.add_argument("output", type=Path)
     parser.add_argument("--engine", type=Path, required=True)
+    parser.add_argument("--resume-digests", type=Path, help="trusted ordered resource SHA-256 list, initialization first")
     args = parser.parse_args()
     try:
-        print("Bytes assembled:", download_dash(args.engine, args.manifest, args.output))
+        print("Bytes assembled:", download_dash(args.engine, args.manifest, args.output, digest_file=args.resume_digests))
     except (OSError, ValueError, ET.ParseError, subprocess.SubprocessError):
         parser.exit(1, "DASH transfer refused or failed; verify authorized clear static single-track format.\n")
 

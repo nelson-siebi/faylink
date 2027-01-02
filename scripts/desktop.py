@@ -456,7 +456,12 @@ class Desktop:
                 if password is None:
                     return
                 credentials = (username, password)
-            self.extra.start(kind, url, destination, allow_plaintext=plain, credentials=credentials)
+            digest_file = None
+            if kind in ("hls", "dash") and messagebox.askyesno("Reprise vérifiée", "Activer la reprise avec une liste SHA-256 fiable, fournie par la source ? Les fragments seront conservés dans un dossier local.", parent=self.root):
+                digest_file = filedialog.askopenfilename(parent=self.root, title="Liste SHA-256 (un par fragment, dans l’ordre)")
+                if not digest_file:
+                    return
+            self.extra.start(kind, url, destination, allow_plaintext=plain, credentials=credentials, digest_file=digest_file)
             self.extra_status.configure(text="Média / FTP : transfert en cours (file indépendante)")
         except (OSError, ValueError):
             messagebox.showerror("Faylink", "Lien ou destination non pris en charge.", parent=self.root)
@@ -497,7 +502,7 @@ class Desktop:
                 return
             dismiss()
             self.extra_download(retry=row)
-        ttk.Button(window, text="Relancer depuis le début", command=retry).pack(side="left", padx=12, pady=(0, 12))
+        ttk.Button(window, text="Relancer / reprendre", command=retry).pack(side="left", padx=12, pady=(0, 12))
         ttk.Button(window, text="Fermer", command=dismiss).pack(side="right", padx=12, pady=(0, 12))
         window.protocol("WM_DELETE_WINDOW", dismiss)
 

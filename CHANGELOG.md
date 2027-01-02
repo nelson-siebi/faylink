@@ -156,3 +156,6 @@
 
 ### Concurrent performance validation
 - Add configurable multi-file loopback benchmark with hash verification, foreground latency, HTTP concurrency and optional client RSS/CPU; CI publishes raw JSON.
+
+### Verified media resume
+- Add opt-in SHA-256-bound persistent fragment staging for HLS/DASH, validated cached fragments and no-clobber assembly.
