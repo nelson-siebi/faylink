@@ -1,0 +1,47 @@
+name: Dependency security audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - Cargo.lock
+      - '**/Cargo.toml'
+      - .github/workflows/dependency-audit.yml
+      - scripts/freeze_desktop.py
+      - scripts/package.py
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install audit tools
+        run: |
+          rustup update stable
+          cargo +stable install cargo-audit --locked
+          python -m venv target/audit-venv
+          target/audit-venv/bin/python -m pip install pip-audit
+      - name: Record audit tool versions
+        run: |
+          mkdir -p target/security-audit
+          cargo audit --version > target/security-audit/tools.txt
+          target/audit-venv/bin/python -m pip_audit --version >> target/security-audit/tools.txt
+      - name: Audit exact Rust dependency lockfile
+        run: cargo audit --json > target/security-audit/rustsec.json
+      - name: Resolve and audit desktop packaging dependency
+        if: always() && !cancelled()
+        run: |
+          mkdir -p target/security-audit
+          printf 'pyinstaller==6.22.3\n' > target/security-audit/desktop-requirements.txt
+          target/audit-venv/bin/python -m pip_audit -r target/security-audit/desktop-requirements.txt --format json --output target/security-audit/python.json
+      - name: Publish audit evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-audit-${{ github.sha }}
+          path: target/security-audit/
+          if-no-files-found: error
+          retention-days: 30

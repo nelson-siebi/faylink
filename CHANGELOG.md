@@ -165,3 +165,6 @@
 
 ### Unified desktop task view
 - Show HTTP and optional protocol records together, preserving protocol-specific controls and safely routing retry/cancel.
+
+### Dependency audit
+- Add dedicated GitHub Actions advisory scan for Rust lockfile and desktop build requirement; upload reports and tool versions.

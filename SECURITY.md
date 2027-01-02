@@ -42,3 +42,15 @@ no cross-process resume for bearer downloads. A forced termination may leave
 temporary partial data; no memory erasure or OS swap guarantee. Server
 authentication scope and trust must still be tested with a real authorized
 HTTPS endpoint before public release.
+
+## Dependency audit gate (ADR-053)
+
+The dedicated Dependency security audit workflow checks the exact Cargo.lock
+against RustSec and resolves/audits the pinned PyInstaller build requirement
+against the Python advisory service. It stores raw JSON and tool versions;
+the advisory databases and tool versions are time-dependent. Findings or
+scanner failures block declaring the dependency audit successful. The workflow
+runs when dependency/build inputs change and can be invoked manually. Its
+success is not an independent penetration test, proof of application security,
+or a substitute for code signing; reviewed findings and physical acceptance
+remain release gates.
