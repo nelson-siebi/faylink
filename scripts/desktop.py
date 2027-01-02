@@ -230,6 +230,13 @@ class Desktop:
             labels = {"completed": f"Terminé · {human_bytes(count)}", "failed": "Échec · vérifier le lien et la destination", "cancelled": "Annulé"}
             self.extra_status.configure(text="Média / FTP : " + labels[state])
             self.controls()
+        elif self.extra.active and not self.extra.cancel_event.is_set():
+            stage, done, total = self.extra.snapshot()
+            labels = {"connect": "Connexion…", "manifest": "Lecture du manifeste…",
+                      "parts": f"Fragments complets : {done}/{total}",
+                      "assemble": f"Assemblage : {human_bytes(done)}",
+                      "receive": f"Octets reçus : {human_bytes(done)}"}
+            self.extra_status.configure(text="Média / FTP : " + labels[stage])
         try:
             view = self.results.get_nowait()
         except queue.Empty:

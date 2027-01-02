@@ -45,7 +45,7 @@ class FTPTransferError(OSError):
     """Sanitized protocol failure; server response text is never exposed."""
 
 
-def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaintext=False, cancel=None, credentials=None):
+def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaintext=False, cancel=None, credentials=None, progress=None):
     def check_cancel():
         if cancel is not None and cancel.is_set():
             raise InterruptedError("cancelled")
@@ -63,6 +63,8 @@ def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaint
     client = (ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=min(timeout, 15))
               if scheme == "ftps" else ftplib.FTP(timeout=min(timeout, 15)))
     try:
+        if progress:
+            progress("connect", 0, None)
         client.connect(host, port)
         check_cancel()
         client.login(*(credentials or ("anonymous", "anonymous@invalid")))
@@ -70,6 +72,8 @@ def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaint
         if scheme == "ftps":
             client.prot_p()  # Require encrypted data; no fallback.
         check_cancel()
+        if progress:
+            progress("receive", 0, None)
         client.set_pasv(True)
         client.trust_server_pasv_ipv4_address = False
         with tempfile.TemporaryDirectory(prefix=".faylink-ftp-", dir=output.parent) as directory:
@@ -85,6 +89,8 @@ def download_ftp(url, output, *, max_bytes=MAX_BYTES, timeout=1800, allow_plaint
                         raise ValueError("file size limit")
                     stream.write(block)
                     count += len(block)
+                    if progress:
+                        progress("receive", count, None)
                 client.retrbinary("RETR " + source, receive, blocksize=64 * 1024)
                 if time.monotonic() > deadline:
                     raise TimeoutError("transfer deadline")

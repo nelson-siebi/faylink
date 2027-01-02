@@ -47,9 +47,12 @@ class DASHTest(unittest.TestCase):
             try:
                 suffix = ".exe" if os.name == "nt" else ""
                 target = Path(temp) / "result.mp4"
+                events = []
                 self.assertEqual(download_dash(ROOT / f"target/debug/faylink{suffix}",
-                    f"http://127.0.0.1:{server.server_port}/dash/index.mpd", target, timeout=30), len(DASH_INIT + DASH_SEG))
+                    f"http://127.0.0.1:{server.server_port}/dash/index.mpd", target, timeout=30, progress=lambda *event: events.append(event)), len(DASH_INIT + DASH_SEG))
                 self.assertEqual(target.read_bytes(), DASH_INIT + DASH_SEG)
+                self.assertIn(("parts", 2, 2), events)
+                self.assertEqual(events[-1], ("assemble", len(DASH_INIT + DASH_SEG), None))
             finally:
                 server.shutdown()
                 thread.join()

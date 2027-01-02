@@ -116,7 +116,7 @@ def inspect_boxes(path, required, allowed):
     return size
 
 
-def assemble_mp4(parts, target, *, max_output=MAX_OUTPUT, cancel=None):
+def assemble_mp4(parts, target, *, max_output=MAX_OUTPUT, cancel=None, progress=None):
     total = 0
     with target.open("xb") as output:
         for i, part in enumerate(parts):
@@ -136,23 +136,29 @@ def assemble_mp4(parts, target, *, max_output=MAX_OUTPUT, cancel=None):
                     if total > max_output:
                         raise ValueError("output limit")
                     output.write(data)
+                    if progress:
+                        progress("assemble", total, None)
         output.flush()
         os.fsync(output.fileno())
     return total
 
 
-def download_dash(engine, url, output, *, max_tasks=2, timeout=1800, cancel=None):
+def download_dash(engine, url, output, *, max_tasks=2, timeout=1800, cancel=None, progress=None):
     engine, output = Path(engine).resolve(strict=True), validate_new_destination(output)
     if output.suffix.lower() != ".mp4":
         raise ValueError("choose a new .mp4 destination")
     if not 1 <= max_tasks <= 16 or not 1 <= timeout <= 86400:
         raise ValueError("invalid transfer limits")
+    if progress:
+        progress("manifest", 0, None)
     urls = load_mpd(url, cancel)
     with tempfile.TemporaryDirectory(prefix=".faylink-dash-", dir=output.parent) as directory:
         root = Path(directory)
-        parts = batch_fetch(engine, urls, root, max_tasks=max_tasks, timeout=timeout, cancel=cancel)
+        parts = batch_fetch(engine, urls, root, max_tasks=max_tasks, timeout=timeout, cancel=cancel, progress=progress)
         target = root / "assembled.mp4"
-        count = assemble_mp4(parts, target, cancel=cancel)
+        if progress:
+            progress("assemble", 0, None)
+        count = assemble_mp4(parts, target, cancel=cancel, progress=progress)
         check_cancel(cancel)
         os.link(target, output)
         return count

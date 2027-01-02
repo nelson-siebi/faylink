@@ -1,5 +1,6 @@
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -22,8 +23,9 @@ class ExtraTransfersTest(unittest.TestCase):
 
     @patch("extra_transfers.download_hls")
     def test_bounded_cancel_and_reuse(self, hls):
-        def task(engine, url, dest, *, max_tasks, cancel):
+        def task(engine, url, dest, *, max_tasks, cancel, progress):
             self.assertEqual(max_tasks, 2)
+            progress("parts", 1, 2)
             if cancel.wait(2):
                 raise InterruptedError()
             raise AssertionError("cancellation not received")
@@ -42,6 +44,28 @@ class ExtraTransfersTest(unittest.TestCase):
             hls.return_value = 188
             lane.start("hls", "https://example.org/index.m3u8", dest)
             self.assertEqual(self.wait_result(lane), ("completed", 188))
+
+    @patch("extra_transfers.download_ftp")
+    def test_latest_progress_is_bounded_and_real(self, ftp):
+        ready, finish = threading.Event(), threading.Event()
+
+        def run(url, output, *, progress, **kwargs):
+            for count in range(1000):
+                progress("receive", count, None)
+            ready.set()
+            finish.wait(3)
+            return 999
+
+        ftp.side_effect = run
+        with tempfile.TemporaryDirectory() as work:
+            lane = ExtraTransfers("engine")
+            lane.start("ftp", "ftps://example.org/file", Path(work) / "file")
+            try:
+                self.assertTrue(ready.wait(2))
+                self.assertEqual(lane.snapshot(), ("receive", 999, None))
+            finally:
+                finish.set()
+            self.assertEqual(self.wait_result(lane), ("completed", 999))
 
     def test_preflight(self):
         with tempfile.TemporaryDirectory() as work:

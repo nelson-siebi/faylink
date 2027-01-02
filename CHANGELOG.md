@@ -144,3 +144,6 @@
 
 ### Authenticated FTPS
 - Add masked one-attempt credentials to desktop and interactive CLI, refuse plaintext and sanitize protocol failures; real loopback TLS trust and exact-byte fixture.
+
+### Optional transfer progress
+- Display manifest, complete fragments, assembled bytes and FTP received bytes; bounded single snapshot, no estimated percent or ETA.

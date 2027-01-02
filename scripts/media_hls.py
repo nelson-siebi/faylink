@@ -103,7 +103,7 @@ def load_playlist(url, max_segments=MAX_SEGMENTS, *, cancel=None):
         return parse_playlist(chunks, url, max_segments)
 
 
-def assemble_ts(parts, target, max_output=MAX_OUTPUT, *, cancel=None):
+def assemble_ts(parts, target, max_output=MAX_OUTPUT, *, cancel=None, progress=None):
     total = 0
     with target.open("xb") as out:
         for part in parts:
@@ -122,12 +122,14 @@ def assemble_ts(parts, target, max_output=MAX_OUTPUT, *, cancel=None):
                     if total > max_output:
                         raise ValueError("output limit")
                     out.write(data)
+                    if progress:
+                        progress("assemble", total, None)
         out.flush()
         os.fsync(out.fileno())
     return total
 
 
-def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None):
+def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None, progress=None):
     """Download ordered resources with the existing engine; caller owns staging."""
     parts = [root / f"{i:06d}.part" for i in range(len(segments))]
     rows = []
@@ -141,6 +143,9 @@ def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None):
     check_cancel(cancel)
     command = [str(engine), "--max-tasks", str(max_tasks), "--batch", str(manifest)]
     deadline = time.monotonic() + timeout
+    next_report = 0.0
+    if progress:
+        progress("parts", 0, len(parts))
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL, env=child_environment(),
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
@@ -149,6 +154,9 @@ def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None):
                 check_cancel(cancel)
                 if time.monotonic() >= deadline:
                     raise TimeoutError("batch deadline")
+                if progress and time.monotonic() >= next_report:
+                    progress("parts", sum(part.is_file() for part in parts), len(parts))
+                    next_report = time.monotonic() + 0.5
                 time.sleep(0.1)
             if process.returncode:
                 raise subprocess.CalledProcessError(process.returncode, command[:1])
@@ -157,21 +165,27 @@ def batch_fetch(engine, segments, root, *, max_tasks, timeout, cancel=None):
                 process.kill()
                 process.wait()
 
+    if progress:
+        progress("parts", sum(part.is_file() for part in parts), len(parts))
     return parts
 
 
-def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4, timeout=1800, cancel=None):
+def download_hls(engine, url, output, *, max_segments=MAX_SEGMENTS, max_tasks=4, timeout=1800, cancel=None, progress=None):
     engine, output = Path(engine).resolve(strict=True), validate_new_destination(output)
     if output.suffix.lower() != ".ts":
         raise ValueError("choose a new .ts destination")
     if not 1 <= max_tasks <= 16 or not 1 <= timeout <= 86400:
         raise ValueError("invalid transfer limits")
+    if progress:
+        progress("manifest", 0, None)
     segments = load_playlist(url, max_segments, cancel=cancel)
     with tempfile.TemporaryDirectory(prefix=".faylink-hls-", dir=output.parent) as work:
         root = Path(work)
-        parts = batch_fetch(engine, segments, root, max_tasks=max_tasks, timeout=timeout, cancel=cancel)
+        parts = batch_fetch(engine, segments, root, max_tasks=max_tasks, timeout=timeout, cancel=cancel, progress=progress)
         combined = root / "assembled.ts"
-        count = assemble_ts(parts, combined, cancel=cancel)
+        if progress:
+            progress("assemble", 0, None)
+        count = assemble_ts(parts, combined, cancel=cancel, progress=progress)
         check_cancel(cancel)
         # Same-volume hard link publishes only complete bytes, never replaces.
         os.link(combined, output)

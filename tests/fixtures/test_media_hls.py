@@ -55,10 +55,13 @@ class MediaHLSTest(unittest.TestCase):
                 suffix = ".exe" if os.name == "nt" else ""
                 engine = ROOT / f"target/debug/faylink{suffix}"
                 output = Path(work) / "result.ts"
+                events = []
                 count = download_hls(engine, f"http://127.0.0.1:{server.server_port}/hls/index.m3u8",
-                                     output, timeout=30)
+                                     output, timeout=30, progress=lambda *event: events.append(event))
                 self.assertEqual(count, len(HLS_A + HLS_B))
                 self.assertEqual(output.read_bytes(), HLS_A + HLS_B)
+                self.assertIn(("parts", 2, 2), events)
+                self.assertEqual(events[-1], ("assemble", count, None))
             finally:
                 server.shutdown()
                 thread.join()

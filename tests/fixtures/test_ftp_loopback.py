@@ -64,7 +64,10 @@ class FTPRealTest(unittest.TestCase):
             try:
                 base = f"ftp://127.0.0.1:{server.server_address[1]}"
                 dest = Path(temp) / "file.bin"
-                self.assertEqual(download_ftp(base + "/file.bin", dest, allow_plaintext=True, timeout=10), len(DATA))
+                events = []
+                self.assertEqual(download_ftp(base + "/file.bin", dest, allow_plaintext=True, timeout=10,
+                                               progress=lambda *event: events.append(event)), len(DATA))
+                self.assertEqual(events[-1], ("receive", len(DATA), None))
                 self.assertEqual(dest.read_bytes(), DATA)
                 with self.assertRaises(FTPTransferError):
                     download_ftp(base + "/broken.bin", Path(temp) / "broken.bin", allow_plaintext=True, timeout=10)

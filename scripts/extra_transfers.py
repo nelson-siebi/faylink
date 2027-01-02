@@ -15,6 +15,8 @@ class ExtraTransfers:
         self.result = queue.Queue(maxsize=1)
         self.cancel_event = threading.Event()
         self.active = False
+        self._progress_lock = threading.Lock()
+        self._snapshot = ("connect", 0, None)
 
     def start(self, kind, url, output, *, allow_plaintext=False, credentials=None):
         if self.active:
@@ -38,17 +40,18 @@ class ExtraTransfers:
         if kind == "dash" and output.suffix.lower() != ".mp4":
             raise ValueError("choose a .mp4 destination")
         self.cancel_event.clear()
+        self._report("connect", 0, None)
         self.active = True
         threading.Thread(target=self._run, args=(kind, url, output, allow_plaintext, credentials), daemon=True).start()
 
     def _run(self, kind, url, output, allow_plaintext, credentials):
         try:
             if kind == "hls":
-                count = download_hls(self.engine, url, output, max_tasks=2, cancel=self.cancel_event)
+                count = download_hls(self.engine, url, output, max_tasks=2, cancel=self.cancel_event, progress=self._report)
             elif kind == "dash":
-                count = download_dash(self.engine, url, output, cancel=self.cancel_event)
+                count = download_dash(self.engine, url, output, cancel=self.cancel_event, progress=self._report)
             else:
-                count = download_ftp(url, output, allow_plaintext=allow_plaintext, cancel=self.cancel_event, credentials=credentials)
+                count = download_ftp(url, output, allow_plaintext=allow_plaintext, cancel=self.cancel_event, credentials=credentials, progress=self._report)
             result = ("completed", count)
         except InterruptedError:
             result = ("cancelled", 0)
@@ -56,6 +59,14 @@ class ExtraTransfers:
             # Never expose source URLs, local paths or credential-bearing errors.
             result = ("failed", 0)
         self.result.put_nowait(result)
+
+    def _report(self, phase, done, total):
+        with self._progress_lock:
+            self._snapshot = (phase, done, total)
+
+    def snapshot(self):
+        with self._progress_lock:
+            return self._snapshot
 
     def cancel(self):
         self.cancel_event.set()
