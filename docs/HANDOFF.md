@@ -126,3 +126,5 @@ Validation checkpoint: d3a9dd5 CI 53195300526 fully passed Windows/Linux, and wa
 ADR-046 candidate: bounded latest-only progress snapshot for optional desktop lane; media reports completed fragments (not byte percentage), assembly bytes and FTP received bytes. Unit and real loopback FTP fixtures pass; extended HLS/DASH engine fixtures pending hosted CI. No fabricated ETA or shared scheduler.
 
 ADR-047 candidate: opt-in strict HTTP representation size limit checks both probe and every open, rejects unknown sizes. Media batch divides output budget among all resources, including DASH initialization, preserving a conservative bound on accepted representation sizes (not a total disk or wire-byte quota). Rust/CLI integration fixtures added; hosted CI required, Rust toolchain absent locally.
+
+Validation checkpoint: 7a6eb48 failed only rustfmt; exact CI formatting applied. Main promotion not performed.

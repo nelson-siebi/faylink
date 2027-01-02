@@ -102,8 +102,12 @@ fn options(args: &mut Vec<String>) -> Result<Options, &'static str> {
                 args.remove(0);
             }
             Some(
-                "--config" | "--checkpoint-bytes" | "--max-tasks" | "--rate-limit"
-                | "--queue-state" | "--max-resource-bytes",
+                "--config"
+                | "--checkpoint-bytes"
+                | "--max-tasks"
+                | "--rate-limit"
+                | "--queue-state"
+                | "--max-resource-bytes",
             ) => {
                 let key = args.remove(0);
                 if args.is_empty() {
