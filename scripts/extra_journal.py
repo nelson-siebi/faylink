@@ -20,12 +20,20 @@ class ExtraJournal:
             self.db.execute("PRAGMA synchronous=FULL")
             self.db.execute("""CREATE TABLE IF NOT EXISTS attempts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                kind TEXT NOT NULL CHECK(kind IN ('hls','dash','ftp')),
+                kind TEXT NOT NULL CHECK(kind IN ('hls','dash','ftp','https')),
                 destination TEXT NOT NULL,
                 state TEXT NOT NULL CHECK(state IN ('running','completed','failed','cancelled','interrupted')),
                 bytes INTEGER NOT NULL CHECK(bytes >= 0),
                 updated INTEGER NOT NULL
             )""")
+            schema = self.db.execute("SELECT sql FROM sqlite_master WHERE name='attempts'").fetchone()[0]
+            if "'https'" not in schema:
+                with self.db:
+                    self.db.execute("BEGIN IMMEDIATE")
+                    self.db.execute("CREATE TABLE attempts_v2 (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL CHECK(kind IN ('hls','dash','ftp','https')), destination TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('running','completed','failed','cancelled','interrupted')), bytes INTEGER NOT NULL CHECK(bytes >= 0), updated INTEGER NOT NULL)")
+                    self.db.execute("INSERT INTO attempts_v2 SELECT * FROM attempts")
+                    self.db.execute("DROP TABLE attempts")
+                    self.db.execute("ALTER TABLE attempts_v2 RENAME TO attempts")
             # Exclusive ownership proves no prior desktop writer is alive.
             with self.db:
                 self.db.execute("UPDATE attempts SET state='interrupted', updated=? WHERE state='running'", (int(time.time()),))
@@ -34,7 +42,7 @@ class ExtraJournal:
             raise
 
     def begin(self, kind, destination):
-        if kind not in ("hls", "dash", "ftp"):
+        if kind not in ("hls", "dash", "ftp", "https"):
             raise ValueError("unknown protocol")
         dest = str(destination)
         if not dest or len(dest.encode("utf-8")) > 8192:

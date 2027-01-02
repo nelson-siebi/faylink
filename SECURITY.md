@@ -33,3 +33,12 @@ secrets, or a persistent catalog. TLS certificate and hostname verification and
 encrypted data channels are required; plaintext FTP remains anonymous opt-in.
 Server error messages are not surfaced. Process memory (including OS swap and
 crash dump exposure) is not a secure vault; no memory erasure guarantee.
+
+ADR-051: explicit HTTPS Bearer mode binds a sensitive Authorization header to
+one exact direct HTTPS URL (no query, fragment, userinfo, redirects or proxy).
+The GUI sends the token over a bounded inherited pipe, never as a CLI
+argument or SQLite field. Native engine creates a fresh temporary workspace;
+no cross-process resume for bearer downloads. A forced termination may leave
+temporary partial data; no memory erasure or OS swap guarantee. Server
+authentication scope and trust must still be tested with a real authorized
+HTTPS endpoint before public release.

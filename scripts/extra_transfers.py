@@ -8,6 +8,7 @@ from extra_journal import ExtraJournal
 from local_catalog import validate_url, validate_new_destination
 from media_hls import download_hls
 from media_dash import download_dash
+from private_https import download_private, validate_bearer
 from protocol_ftp import download_ftp, parse_source, validate_credentials
 
 
@@ -28,17 +29,21 @@ class ExtraTransfers:
             except (OSError, sqlite3.Error):
                 self.journal_error = True
 
-    def start(self, kind, url, output, *, allow_plaintext=False, credentials=None, digest_file=None):
+    def start(self, kind, url, output, *, allow_plaintext=False, credentials=None, digest_file=None, bearer=None):
         if self.active:
             raise ValueError("one extra transfer at a time")
         if self.journal_error:
             raise ValueError("optional transfer journal unavailable")
+        if bearer is not None and kind != "https":
+            raise ValueError("token only supported for HTTPS")
         if digest_file is not None and kind not in ("hls", "dash"):
             raise ValueError("digests only supported for media")
         validate_credentials(credentials)
         if credentials is not None and kind != "ftp":
             raise ValueError("credentials only supported for FTPS")
-        if kind in ("hls", "dash"):
+        if kind == "https":
+            validate_bearer(url, bearer)
+        elif kind in ("hls", "dash"):
             validate_url(url)
         elif kind == "ftp":
             scheme, *_ = parse_source(url)
@@ -63,18 +68,20 @@ class ExtraTransfers:
         self._report("connect", 0, None)
         self.active = True
         try:
-            threading.Thread(target=self._run, args=(kind, url, output, allow_plaintext, credentials, digest_file), daemon=True).start()
+            threading.Thread(target=self._run, args=(kind, url, output, allow_plaintext, credentials, digest_file, bearer), daemon=True).start()
         except RuntimeError:
             self.active = False
             self._record_result(("failed", 0))
             raise ValueError("cannot start transfer") from None
 
-    def _run(self, kind, url, output, allow_plaintext, credentials, digest_file):
+    def _run(self, kind, url, output, allow_plaintext, credentials, digest_file, bearer):
         try:
             if kind == "hls":
                 count = download_hls(self.engine, url, output, max_tasks=2, cancel=self.cancel_event, progress=self._report, digest_file=digest_file)
             elif kind == "dash":
                 count = download_dash(self.engine, url, output, cancel=self.cancel_event, progress=self._report, digest_file=digest_file)
+            elif kind == "https":
+                count = download_private(self.engine, url, output, bearer, cancel=self.cancel_event, progress=self._report)
             else:
                 count = download_ftp(url, output, allow_plaintext=allow_plaintext, cancel=self.cancel_event, credentials=credentials, progress=self._report)
             result = ("completed", count)

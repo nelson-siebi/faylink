@@ -159,3 +159,6 @@
 
 ### Verified media resume
 - Add opt-in SHA-256-bound persistent fragment staging for HLS/DASH, validated cached fragments and no-clobber assembly.
+
+### Private HTTPS Bearer
+- Add one-shot native HTTPS authentication via private stdin, masked desktop entry, metadata-only history and migration; no persistent credential vault or restart resume.

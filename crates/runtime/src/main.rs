@@ -276,11 +276,70 @@ fn print_report(report: DownloadReport) {
     );
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrivateBearerJob {
+    url: String,
+    token: String,
+    destination: String,
+}
+
+async fn private_bearer_stdio() -> Result<(), &'static str> {
+    let mut input = String::new();
+    std::io::stdin()
+        .lock()
+        .take(16 * 1024 + 1)
+        .read_to_string(&mut input)
+        .map_err(|_| "Private request refused")?;
+    if input.len() > 16 * 1024 {
+        return Err("Private request refused");
+    }
+    let request: PrivateBearerJob =
+        serde_json::from_str(&input).map_err(|_| "Private request refused")?;
+    drop(input);
+    let source = SourceRef::new(request.url.clone()).map_err(|_| "Private request refused")?;
+    let adapter = HttpAdapter::new(HttpPolicy::default())
+        .and_then(|adapter| adapter.with_bearer(&source, &request.token))
+        .map_err(|_| "Private request refused")?;
+    drop(request.token);
+    let destination = env::current_dir()
+        .map_err(|_| "Invalid destination")?
+        .join(&request.destination);
+    if destination.exists() || destination.is_symlink() {
+        return Err("Destination already exists");
+    }
+    let parent = destination.parent().ok_or("Invalid destination")?;
+    let scratch = tempfile::Builder::new()
+        .prefix(".faylink-auth-")
+        .tempdir_in(parent)
+        .map_err(|_| "Private workspace unavailable")?;
+    let job = parse_job(&[
+        "1".to_owned(),
+        request.url,
+        request.destination,
+        scratch
+            .path()
+            .to_str()
+            .ok_or("Invalid workspace")?
+            .to_owned(),
+    ])?;
+    let mut runtime = Runtime::new(Arc::new(adapter), NetworkConfig::default());
+    let report = runtime
+        .download(&job, &Cancellation::default())
+        .await
+        .map_err(|_| "Private transfer failed")?;
+    print_report(report);
+    Ok(())
+}
+
 async fn run() -> Result<(), &'static str> {
     let mut args: Vec<_> = env::args().skip(1).collect();
     if args.len() == 1 && matches!(args[0].as_str(), "--help" | "-h") {
         println!("{USAGE}");
         return Ok(());
+    }
+    if args.len() == 1 && args[0] == "--private-bearer-stdio" {
+        return private_bearer_stdio().await;
     }
     let options = options(&mut args)?;
     let mut adapter =

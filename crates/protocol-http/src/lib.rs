@@ -13,7 +13,9 @@ use headers::{
     unique,
 };
 use reqwest::{
-    header::{ACCEPT_ENCODING, CONTENT_RANGE, IF_MATCH, IF_RANGE, RANGE},
+    header::{
+        HeaderValue, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_RANGE, IF_MATCH, IF_RANGE, RANGE,
+    },
     Client, Response, StatusCode, Url,
 };
 use std::time::Duration;
@@ -37,6 +39,7 @@ impl Default for HttpPolicy {
 pub struct HttpAdapter {
     client: Client,
     representation_limit: Option<u64>,
+    bearer: Option<(Url, HeaderValue)>,
 }
 
 impl HttpAdapter {
@@ -55,6 +58,7 @@ impl HttpAdapter {
         Ok(Self {
             client,
             representation_limit: None,
+            bearer: None,
         })
     }
 
@@ -76,6 +80,47 @@ impl HttpAdapter {
             return Err(DownloadError::InvalidResponse);
         }
         Ok(())
+    }
+
+    /// One exact HTTPS resource only. No redirect, proxy, or credential logging.
+    pub fn with_bearer(mut self, source: &SourceRef, token: &str) -> Result<Self, DownloadError> {
+        let value = source.expose_to_adapter();
+        let url = source_url(source)?;
+        if value.len() > 4096
+            || !value.is_ascii()
+            || !value.starts_with("https://")
+            || value.contains(['?', '#', '\\'])
+            || value.bytes().any(|b| b <= 32 || b == 127)
+            || value[8..]
+                .split('/')
+                .next()
+                .is_some_and(|v| v.contains('@'))
+            || url.scheme() != "https"
+            || url.query().is_some()
+            || token.is_empty()
+            || token.len() > 4096
+            || !token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
+        {
+            return Err(DownloadError::Permission);
+        }
+        let mut header = HeaderValue::from_bytes(format!("Bearer {token}").as_bytes())
+            .map_err(|_| DownloadError::Permission)?;
+        header.set_sensitive(true);
+        self.bearer = Some((url, header));
+        Ok(self)
+    }
+
+    fn get(&self, url: &Url) -> Result<reqwest::RequestBuilder, DownloadError> {
+        let builder = self.client.get(url.clone());
+        match &self.bearer {
+            Some((allowed, value)) if allowed == url => {
+                Ok(builder.header(AUTHORIZATION, value.clone()))
+            }
+            Some(_) => Err(DownloadError::Permission),
+            None => Ok(builder),
+        }
     }
 
     async fn send(
@@ -101,8 +146,7 @@ impl HttpAdapter {
         // HEAD and Accept-Ranges are not evidence of actual range support.
         let response = self
             .send(
-                self.client
-                    .get(url.clone())
+                self.get(&url)?
                     .header(ACCEPT_ENCODING, "identity")
                     .header(RANGE, "bytes=0-0"),
                 cancel,
@@ -170,10 +214,7 @@ impl HttpAdapter {
         cancel: &Cancellation,
     ) -> Result<Box<dyn ByteStream>, DownloadError> {
         let url = source_url(request.source)?;
-        let mut builder = self
-            .client
-            .get(url.clone())
-            .header(ACCEPT_ENCODING, "identity");
+        let mut builder = self.get(&url)?.header(ACCEPT_ENCODING, "identity");
         if let Some(range) = request.range {
             let expected = request
                 .expected_validator
@@ -347,5 +388,46 @@ mod session_url_tests {
         ] {
             assert!(validate_session_url(value).is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod bearer_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn credential_is_sensitive_and_scoped_to_exact_https_resource() {
+        let source = SourceRef::new("https://example.org/file".to_owned()).unwrap();
+        let adapter = HttpAdapter::new(HttpPolicy::default())
+            .unwrap()
+            .with_bearer(&source, "fixture-token")
+            .unwrap();
+        let request = adapter
+            .get(&Url::parse("https://example.org/file").unwrap())
+            .unwrap()
+            .build()
+            .unwrap();
+        let value = request.headers().get(AUTHORIZATION).unwrap();
+        assert!(value.is_sensitive());
+        assert_eq!(value.to_str().unwrap(), "Bearer fixture-token");
+        assert!(adapter
+            .get(&Url::parse("https://example.org/other").unwrap())
+            .is_err());
+        for invalid in [
+            "http://example.org/file",
+            "https://example.org/file?secret=x",
+            "https://example.org/file#fragment",
+            "https://user@example.org/file",
+        ] {
+            let input = SourceRef::new(invalid.to_owned()).unwrap();
+            assert!(HttpAdapter::new(HttpPolicy::default())
+                .unwrap()
+                .with_bearer(&input, "fixture-token")
+                .is_err());
+        }
+        assert!(HttpAdapter::new(HttpPolicy::default())
+            .unwrap()
+            .with_bearer(&source, "invalid\r\nheader")
+            .is_err());
     }
 }

@@ -45,6 +45,7 @@ jobs:
         run: |
           python tests/fixtures/test_media_hls.py -v
           python tests/fixtures/test_media_resume.py -v
+          python tests/fixtures/test_private_https.py -v
       - name: Clear DASH real engine assembly
         if: "!cancelled()"
         timeout-minutes: 2

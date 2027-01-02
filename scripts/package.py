@@ -80,6 +80,7 @@ def package(binary, output, commit, *, system=None, machine=None, desktop_bridge
             shutil.copyfile(ROOT / "scripts" / "extra_transfers.py", staging / "extra_transfers.py")
             shutil.copyfile(ROOT / "scripts" / "extra_journal.py", staging / "extra_journal.py")
             shutil.copyfile(ROOT / "scripts" / "protocol_ftp.py", staging / "protocol_ftp.py")
+            shutil.copyfile(ROOT / "scripts" / "private_https.py", staging / "private_https.py")
             shutil.copyfile(ROOT / "scripts" / "native_notices.py", staging / "native_notices.py")
             shutil.copyfile(ROOT / "scripts" / "install.py", staging / "install.py")
             shutil.copyfile(ROOT / "docs" / "INSTALL_CANDIDATE.md", staging / "INSTALL_CANDIDATE.md")

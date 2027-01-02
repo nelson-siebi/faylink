@@ -186,6 +186,8 @@ class Desktop:
         self.extra_status.pack(side="left")
         self.extra_history_button = ttk.Button(extra_bar, text="Historique", command=self.extra_history)
         self.extra_history_button.pack(side="right", padx=(4, 0))
+        self.extra_auth = ttk.Button(extra_bar, text="HTTPS privé", command=lambda: self.extra_download(authenticated=True))
+        self.extra_auth.pack(side="right", padx=(4, 0))
         self.extra_cancel = ttk.Button(extra_bar, text="Annuler Média / FTP", command=self.cancel_extra)
         self.extra_cancel.pack(side="right")
         ttk.Checkbutton(body, text="Notifications système (optionnelles)", variable=self.notify_enabled).pack(anchor="w", pady=(6, 0))
@@ -364,6 +366,7 @@ class Desktop:
         self.new.configure(state="normal" if enabled else "disabled")
         self.private.configure(state="normal" if enabled else "disabled")
         self.extra_button.configure(state="normal" if not self.extra.active and not self.closing and not self.extra.journal_error else "disabled")
+        self.extra_auth.configure(state="normal" if not self.extra.active and not self.closing and not self.extra.journal_error else "disabled")
         self.extra_history_button.configure(state="normal" if not self.closing and not self.extra.journal_error else "disabled")
         self.extra_cancel.configure(state="normal" if self.extra.active and not self.extra.cancel_event.is_set() else "disabled")
         self.browser.configure(state="normal" if enabled and self.browser_enabled else "disabled")
@@ -426,15 +429,16 @@ class Desktop:
             self.dialog_open = False
             self.controls()
 
-    def extra_download(self, retry=None):
+    def extra_download(self, retry=None, authenticated=False):
         if self.extra.active or self.closing or self.extra.journal_error or getattr(self, "dialog_open", False):
             return
         self.dialog_open = True
         try:
-            url = simpledialog.askstring("Média / FTP", "Lien HLS (.m3u8), DASH (.mpd), FTP ou FTPS autorisé :", parent=self.root)
+            authenticated = authenticated or (retry is not None and retry["kind"] == "https")
+            url = simpledialog.askstring("HTTPS privé" if authenticated else "Média / FTP", "Lien HTTPS direct autorisé :" if authenticated else "Lien HLS (.m3u8), DASH (.mpd), FTP ou FTPS autorisé :", parent=self.root)
             if not url:
                 return
-            kind = "ftp" if url.startswith(("ftp://", "ftps://")) else "dash" if url.lower().endswith(".mpd") else "hls"
+            kind = "https" if authenticated else "ftp" if url.startswith(("ftp://", "ftps://")) else "dash" if url.lower().endswith(".mpd") else "hls"
             plain = url.startswith("ftp://")
             if plain and not messagebox.askyesno("FTP non chiffré", "FTP ne garantit ni confidentialité ni intégrité. Continuer ?", parent=self.root):
                 return
@@ -456,12 +460,17 @@ class Desktop:
                 if password is None:
                     return
                 credentials = (username, password)
+            bearer = None
+            if authenticated:
+                bearer = simpledialog.askstring("HTTPS privé", "Jeton Bearer (non enregistré) :", parent=self.root, show="*")
+                if bearer is None:
+                    return
             digest_file = None
             if kind in ("hls", "dash") and messagebox.askyesno("Reprise vérifiée", "Activer la reprise avec une liste SHA-256 fiable, fournie par la source ? Les fragments seront conservés dans un dossier local.", parent=self.root):
                 digest_file = filedialog.askopenfilename(parent=self.root, title="Liste SHA-256 (un par fragment, dans l’ordre)")
                 if not digest_file:
                     return
-            self.extra.start(kind, url, destination, allow_plaintext=plain, credentials=credentials, digest_file=digest_file)
+            self.extra.start(kind, url, destination, allow_plaintext=plain, credentials=credentials, digest_file=digest_file, bearer=bearer)
             self.extra_status.configure(text="Média / FTP : transfert en cours (file indépendante)")
         except (OSError, ValueError):
             messagebox.showerror("Faylink", "Lien ou destination non pris en charge.", parent=self.root)
