@@ -13,6 +13,7 @@ from tkinter import ttk, messagebox, filedialog, simpledialog
 from local_catalog import add_download, catalog, revoke_download, session_tasks, validate_session_url, take_browser_proposal
 from native_notices import NativeNotices, child_environment
 from extra_transfers import ExtraTransfers
+from extra_journal import RETRYABLE
 
 MAX_REPLY = 1024 * 1024 + 1
 STATES = {
@@ -69,7 +70,7 @@ class Desktop:
         self.fresh = False
         self.rows = {}
         self.native_notices = NativeNotices()
-        self.extra = ExtraTransfers(args.engine)
+        self.extra = ExtraTransfers(args.engine, Path(args.queue_state).resolve() / "optional")
         self.notify_enabled = tk.BooleanVar(value=False)
         self.auto_browser_review = tk.BooleanVar(value=False)
         self.review_scheduled = False
@@ -181,8 +182,10 @@ class Desktop:
         self.status.pack(fill="x")
         extra_bar = ttk.Frame(body)
         extra_bar.pack(fill="x", pady=(5, 0))
-        self.extra_status = ttk.Label(extra_bar, text="Média / FTP : prêt", style="Muted.TLabel")
+        self.extra_status = ttk.Label(extra_bar, text="Média / FTP : historique indisponible" if self.extra.journal_error else "Média / FTP : prêt", style="Muted.TLabel")
         self.extra_status.pack(side="left")
+        self.extra_history_button = ttk.Button(extra_bar, text="Historique", command=self.extra_history)
+        self.extra_history_button.pack(side="right", padx=(4, 0))
         self.extra_cancel = ttk.Button(extra_bar, text="Annuler Média / FTP", command=self.cancel_extra)
         self.extra_cancel.pack(side="right")
         ttk.Checkbutton(body, text="Notifications système (optionnelles)", variable=self.notify_enabled).pack(anchor="w", pady=(6, 0))
@@ -228,7 +231,7 @@ class Desktop:
         if result:
             state, count = result
             labels = {"completed": f"Terminé · {human_bytes(count)}", "failed": "Échec · vérifier le lien et la destination", "cancelled": "Annulé"}
-            self.extra_status.configure(text="Média / FTP : " + labels[state])
+            self.extra_status.configure(text="Média / FTP : " + labels[state] + (" · historique indisponible" if self.extra.journal_error else ""))
             self.controls()
         elif self.extra.active and not self.extra.cancel_event.is_set():
             stage, done, total = self.extra.snapshot()
@@ -258,6 +261,7 @@ class Desktop:
                 self.shutdown_timer = True
                 self.root.after(37000, self.force_close)
             if self.process.poll() is not None:
+                self.extra.close()
                 self.root.destroy()
                 return
             if not self.busy:
@@ -359,7 +363,8 @@ class Desktop:
         self.revoke.configure(state="normal" if enabled and key and key not in self.rows else "disabled")
         self.new.configure(state="normal" if enabled else "disabled")
         self.private.configure(state="normal" if enabled else "disabled")
-        self.extra_button.configure(state="normal" if not self.extra.active and not self.closing else "disabled")
+        self.extra_button.configure(state="normal" if not self.extra.active and not self.closing and not self.extra.journal_error else "disabled")
+        self.extra_history_button.configure(state="normal" if not self.closing and not self.extra.journal_error else "disabled")
         self.extra_cancel.configure(state="normal" if self.extra.active and not self.extra.cancel_event.is_set() else "disabled")
         self.browser.configure(state="normal" if enabled and self.browser_enabled else "disabled")
         for op, button in self.buttons.items():
@@ -421,8 +426,8 @@ class Desktop:
             self.dialog_open = False
             self.controls()
 
-    def extra_download(self):
-        if self.extra.active or self.closing or getattr(self, "dialog_open", False):
+    def extra_download(self, retry=None):
+        if self.extra.active or self.closing or self.extra.journal_error or getattr(self, "dialog_open", False):
             return
         self.dialog_open = True
         try:
@@ -433,8 +438,13 @@ class Desktop:
             plain = url.startswith("ftp://")
             if plain and not messagebox.askyesno("FTP non chiffré", "FTP ne garantit ni confidentialité ni intégrité. Continuer ?", parent=self.root):
                 return
-            destination = filedialog.asksaveasfilename(parent=self.root, title="Nouveau fichier",
-                                                       defaultextension=".ts" if kind == "hls" else ".mp4" if kind == "dash" else "")
+            if retry is not None:
+                if kind != retry["kind"]:
+                    raise ValueError("protocol does not match original attempt")
+                destination = retry["destination"]
+            else:
+                destination = filedialog.asksaveasfilename(parent=self.root, title="Nouveau fichier",
+                                                           defaultextension=".ts" if kind == "hls" else ".mp4" if kind == "dash" else "")
             if not destination:
                 return
             credentials = None
@@ -453,6 +463,43 @@ class Desktop:
         finally:
             self.dialog_open = False
             self.controls()
+
+    def extra_history(self):
+        if self.closing or getattr(self, "dialog_open", False):
+            return
+        try:
+            rows = self.extra.history()
+        except ValueError:
+            messagebox.showerror("Historique", "Historique local indisponible.", parent=self.root)
+            self.controls()
+            return
+        window = tk.Toplevel(self.root)
+        window.title("Historique Média / FTP")
+        window.geometry("680x360")
+        window.transient(self.root)
+        window.grab_set()
+        self.dialog_open = True
+        table = ttk.Treeview(window, columns=("file", "protocol", "state", "bytes"), show="headings", selectmode="browse")
+        for key, label, width in (("file", "Fichier", 280), ("protocol", "Protocole", 90), ("state", "État", 130), ("bytes", "Octets", 100)):
+            table.heading(key, text=label)
+            table.column(key, width=width)
+        table.pack(fill="both", expand=True, padx=12, pady=12)
+        states = {"running": "En cours", "completed": "Terminé", "failed": "Échec", "cancelled": "Annulé", "interrupted": "Interrompu"}
+        for row in rows:
+            table.insert("", "end", iid=str(row["id"]), values=(Path(row["destination"]).name, row["kind"].upper(), states.get(row["state"], "À vérifier"), human_bytes(row["bytes"])))
+        def dismiss():
+            self.dialog_open = False
+            window.destroy()
+        def retry():
+            selected = table.selection()
+            row = next((item for item in rows if selected and str(item["id"]) == selected[0]), None)
+            if row is None or row["state"] not in RETRYABLE or self.extra.active:
+                return
+            dismiss()
+            self.extra_download(retry=row)
+        ttk.Button(window, text="Relancer depuis le début", command=retry).pack(side="left", padx=12, pady=(0, 12))
+        ttk.Button(window, text="Fermer", command=dismiss).pack(side="right", padx=12, pady=(0, 12))
+        window.protocol("WM_DELETE_WINDOW", dismiss)
 
     def cancel_extra(self):
         self.extra.cancel()
@@ -535,6 +582,7 @@ class Desktop:
     def force_close(self):
         if self.process.poll() is None:
             self.process.kill()
+        self.extra.close()
         self.root.destroy()
 
 

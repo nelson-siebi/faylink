@@ -128,3 +128,5 @@ ADR-046 candidate: bounded latest-only progress snapshot for optional desktop la
 ADR-047 candidate: opt-in strict HTTP representation size limit checks both probe and every open, rejects unknown sizes. Media batch divides output budget among all resources, including DASH initialization, preserving a conservative bound on accepted representation sizes (not a total disk or wire-byte quota). Rust/CLI integration fixtures added; hosted CI required, Rust toolchain absent locally.
 
 Validation checkpoint: 7a6eb48 failed only rustfmt; exact CI formatting applied. Main promotion not performed.
+
+ADR-048 candidate: local SQLite attempt history for HLS/DASH/FTP, bounded 128 records, exclusive per-profile owner, running attempts become interrupted at restart, no inference from output existence. Desktop history and explicit retry with fresh source/credentials; no URL or secret persisted. Retry starts from zero; native common scheduler and validated partial media reuse still deferred. Local journal/secret/exclusive lock tests pass; hosted GUI/packaging pending.

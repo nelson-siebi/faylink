@@ -150,3 +150,6 @@
 
 ### Media resource safety
 - Add optional strict HTTP size cap and apply it to each segment, with known-size-only acceptance and CLI integration fixtures; DASH initialization counts toward batch size.
+
+### Optional transfer history
+- Persist bounded metadata-only attempt history; detect interruption after restart and offer explicit retry with a fresh source. Preserve existing outputs and do not infer completion from file presence.

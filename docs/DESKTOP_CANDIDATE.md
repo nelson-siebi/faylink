@@ -59,3 +59,13 @@ The manually entered query-bearing URL is carried only over inherited private pi
 ADR-042 adds a separate HLS / FTP panel to the desktop (including the standalone bundle). One additional transfer at a time, no shared bandwidth limit, no durable history/resume. Cancel is cooperative and may wait for network calls; once publication occurs the task is completed.
 
 ADR-046: optional lane reports actual completed fragments, assembled bytes or received FTP bytes. Counters are not durable checkpoints or an overall byte percentage.
+
+ADR-048: optional desktop transfers have a separate persistent SQLite history
+under the queue profile's optional directory. The history contains only local
+destination, protocol, state, completed byte count and update time. It retains
+the latest 128 attempts. The exclusive owner lock prevents a second desktop
+from incorrectly marking a live transfer interrupted. On next open, a record
+left running is interrupted, never marked complete from output existence.
+Relancer asks for the authorized source/credentials again and starts a new
+attempt from zero at the original destination, refusing existing files.
+This does not yet unify the Rust scheduler or provide partial-media resume.

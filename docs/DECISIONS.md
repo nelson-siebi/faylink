@@ -127,3 +127,5 @@ See [ADR-016](adr/016-inherited-control-process.md): inherited private pipes and
 - ADR-046: optional lane progress reports observed counts/bytes via one latest-only snapshot, never fabricated rate, percentage or ETA.
 
 - ADR-047: opt-in HTTP representation cap in adapter, validated at probe and open; media batch derives strict per-resource bounds, unknown lengths refused.
+
+- ADR-048: persistent optional-protocol attempt history with exclusive SQLite ownership, interrupted state recovery and explicit reauthorization; no secret persistence, no byte-resume claim.

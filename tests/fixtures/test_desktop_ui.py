@@ -99,10 +99,14 @@ class DesktopUITest(unittest.TestCase):
                     until(lambda: not app.extra.active)
                     self.assertEqual(video.read_bytes(), HLS_A + HLS_B)
                     self.assertIn("Terminé", app.extra_status.cget("text"))
+                    self.assertEqual(app.extra.history()[0]["state"], "completed")
+                    self.assertEqual(app.extra.history()[0]["bytes"], len(HLS_A + HLS_B))
                     app.close()
                     until(lambda: app.process.poll() is not None, seconds=40)
                     self.assertEqual(app.process.returncode, 0)
                 finally:
+                    if app:
+                        app.extra.close()
                     if app and app.process.poll() is None:
                         app.process.kill()
                         app.process.wait(timeout=5)
